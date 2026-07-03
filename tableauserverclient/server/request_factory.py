@@ -6,6 +6,7 @@ from requests.packages.urllib3.fields import RequestField
 from requests.packages.urllib3.filepost import encode_multipart_formdata
 
 from tableauserverclient.models import *
+from tableauserverclient.models.mcp_site_settings_item import McpSiteSettingsItem
 
 if TYPE_CHECKING:
     from tableauserverclient.server import Server
@@ -1878,6 +1879,52 @@ class ExtensionsRequest:
                 prompt_element.text = str(safe.prompt_needed).lower()
 
 
+class McpSiteSettingsRequest:
+    @_tsrequest_wrapped
+    def create_req(self, xml_request: ET.Element, settings_item: "McpSiteSettingsItem") -> bytes:
+        """Build POST body to replace all MCP site settings."""
+        if len(settings_item) == 0:
+            raise ValueError("Cannot create MCP site settings with empty settings")
+
+        mcp_element = ET.SubElement(xml_request, "mcpSiteSettings")
+        for key, value in settings_item.items():
+            settings_element = ET.SubElement(mcp_element, "settings")
+            key_element = ET.SubElement(settings_element, "key")
+            key_element.text = key
+            value_element = ET.SubElement(settings_element, "value")
+            value_element.text = value
+
+        return ET.tostring(xml_request)
+
+    @_tsrequest_wrapped
+    def update_req(self, xml_request: ET.Element, settings_item: "McpSiteSettingsItem") -> bytes:
+        """Build PUT body to update individual MCP site settings.
+
+        Settings with values are added/modified.
+        Settings marked for removal are sent with key only (no value attribute).
+        """
+        if len(settings_item) == 0 and len(settings_item.keys_to_remove) == 0:
+            raise ValueError("Cannot update MCP site settings with no changes")
+
+        mcp_element = ET.SubElement(xml_request, "mcpSiteSettings")
+
+        # Add/modify settings (key + value)
+        for key, value in settings_item.items():
+            settings_element = ET.SubElement(mcp_element, "settings")
+            key_element = ET.SubElement(settings_element, "key")
+            key_element.text = key
+            value_element = ET.SubElement(settings_element, "value")
+            value_element.text = value
+
+        # Remove settings (key only, no value element)
+        for key in settings_item.keys_to_remove:
+            settings_element = ET.SubElement(mcp_element, "settings")
+            key_element = ET.SubElement(settings_element, "key")
+            key_element.text = key
+
+        return ET.tostring(xml_request)
+
+
 class RequestFactory:
     Auth = AuthRequest()
     AuthFederation = AuthFederationRequest()
@@ -1898,6 +1945,7 @@ class RequestFactory:
     GroupSet = GroupSetRequest()
     Metric = MetricRequest()
     OIDC = OIDCRequest()
+    McpSiteSettings = McpSiteSettingsRequest()
     Permission = PermissionRequest()
     Project = ProjectRequest()
     Schedule = ScheduleRequest()

@@ -35,6 +35,7 @@ from tableauserverclient.server.endpoint import (
     DataAlerts,
     Fileuploads,
     FlowRuns,
+    McpSiteSettings,
     Metrics,
     Endpoint,
     CustomViews,
@@ -229,6 +230,7 @@ class Server:
         self.fileuploads = Fileuploads(self)
         self.flow_runs = FlowRuns(self)
         self.metrics = Metrics(self)
+        self.mcp_site_settings = McpSiteSettings(self)
         self.custom_views = CustomViews(self)
         self.linked_tasks = LinkedTasks(self)
         self.group_sets = GroupSets(self)

@@ -37,6 +37,7 @@ from tableauserverclient.models.linked_tasks_item import (
     LinkedTaskFlowRunItem,
 )
 from tableauserverclient.models.location_item import LocationItem
+from tableauserverclient.models.mcp_site_settings_item import McpSiteSettingsItem
 from tableauserverclient.models.metric_item import MetricItem
 from tableauserverclient.models.oidc_item import SiteOIDCConfiguration
 from tableauserverclient.models.pagination_item import PaginationItem
@@ -97,6 +98,7 @@ __all__ = [
     "HourlyInterval",
     "BackgroundJobItem",
     "LocationItem",
+    "McpSiteSettingsItem",
     "MetricItem",
     "SiteOIDCConfiguration",
     "PaginationItem",
