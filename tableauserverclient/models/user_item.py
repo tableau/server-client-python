@@ -1,5 +1,5 @@
 import io
-import xml.etree.ElementTree as ET  # type annotation only; parsing uses defusedxml
+import xml.etree.ElementTree as ET  # type annotations + isinstance check in _parse_common_tags; parsing uses defusedxml
 from datetime import datetime
 from enum import IntEnum
 from typing import TYPE_CHECKING

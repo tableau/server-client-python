@@ -14,7 +14,7 @@ readme = "README.md"
 
 dependencies = [
     # defusedxml: parse all incoming XML (stdlib xml.etree is XXE-unsafe).
-    # XML building (Element/SubElement/tostring) still uses stdlib; defusedxml has no builder equivalents.
+    # XML construction (Element/SubElement) still uses stdlib; defusedxml has no builder equivalents.
     'defusedxml>=0.7.1',  # latest as at 7/31/23
     'packaging>=23.1',   # latest as at 7/31/23
     'requests>=2.32',  # latest as at 7/31/23

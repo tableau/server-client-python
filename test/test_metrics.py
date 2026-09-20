@@ -2,9 +2,11 @@ import requests_mock
 from pathlib import Path
 
 import pytest
+from defusedxml.common import DTDForbidden, EntitiesForbidden
 
 import tableauserverclient as TSC
 from tableauserverclient.datetime_helpers import format_datetime
+from tableauserverclient.models.metric_item import MetricItem
 
 assets = Path(__file__).parent / "assets"
 METRICS_GET = assets / "metrics_get.xml"
@@ -109,3 +111,33 @@ def test_metrics_update(server: TSC.Server) -> None:
     assert metric.owner_id == "32e79edb-6cfd-47dc-ad79-e8ec2fbb1d33"
     assert metric.view_id == "29dae0cd-1862-4a20-a638-e2c2dfa682d4"
     assert len(metric.tags) == 0
+
+
+def test_metrics_from_response_rejects_internal_entity() -> None:
+    # Regression: MetricItem.from_response must parse server responses with
+    # defusedxml, not stdlib xml.etree.ElementTree. defusedxml rejects DTD
+    # entity declarations by default; reverting to stdlib would silently
+    # expand entities and expose entity-expansion attacks.
+    payload = (
+        b'<?xml version="1.0"?>'
+        b"<!DOCTYPE tsResponse ["
+        b'  <!ENTITY greeting "hello">'
+        b"]>"
+        b"<tsResponse><metrics>&greeting;</metrics></tsResponse>"
+    )
+    with pytest.raises(EntitiesForbidden):
+        MetricItem.from_response(payload, ns={"t": "http://tableau.com/api"})
+
+
+def test_metrics_from_response_rejects_external_entity() -> None:
+    # Regression: defusedxml must reject external-entity expansion (XXE) in
+    # metric server responses. Reverting to stdlib xml.etree would expose this.
+    payload = (
+        b'<?xml version="1.0"?>'
+        b"<!DOCTYPE tsResponse ["
+        b'  <!ENTITY xxe SYSTEM "file:///etc/passwd">'
+        b"]>"
+        b"<tsResponse><metrics>&xxe;</metrics></tsResponse>"
+    )
+    with pytest.raises((DTDForbidden, EntitiesForbidden)):
+        MetricItem.from_response(payload, ns={"t": "http://tableau.com/api"})
