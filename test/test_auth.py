@@ -128,6 +128,29 @@ def test_switch_site(server: TSC.Server) -> None:
     assert "1a96d216-e9b8-497b-a82a-0b899a965e01" == server.user_id
 
 
+def test_sign_in_unknown_namespace_raises(server: TSC.Server) -> None:
+    response_xml = SIGN_IN_XML.read_text().replace("http://tableau.com/api", "http://tableausoftware.com/api")
+    with requests_mock.mock() as m:
+        m.post(server.auth.baseurl + "/signin", text=response_xml)
+        tableau_auth = TSC.TableauAuth("testuser", "password", site_id="Samples")
+        with pytest.raises(TSC.ServerResponseError, match="Unexpected sign-in response"):
+            server.auth.sign_in(tableau_auth)
+
+    assert server._auth_token is None
+
+
+def test_switch_site_unknown_namespace_raises(server: TSC.Server) -> None:
+    server.version = "2.6"
+    server._set_auth(*list("123"))
+    response_xml = SIGN_IN_XML.read_text().replace("http://tableau.com/api", "http://tableausoftware.com/api")
+    with requests_mock.mock() as m:
+        m.post(server.auth.baseurl + "/switchSite", text=response_xml)
+        with pytest.raises(TSC.ServerResponseError, match="Unexpected sign-in response"):
+            server.auth.switch_site(TSC.SiteItem("Samples", "Samples"))
+
+    assert "3" == server.auth_token
+
+
 def test_revoke_all_server_admin_tokens(server: TSC.Server) -> None:
     server.version = "3.10"
     baseurl = server.auth.baseurl

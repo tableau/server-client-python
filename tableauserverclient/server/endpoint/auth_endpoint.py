@@ -30,6 +30,25 @@ class Auth(Endpoint):
     def baseurl(self) -> str:
         return f"{self.parent_srv.baseurl}/auth"
 
+    def _set_auth_from_response(self, content: bytes, url: str) -> str | None:
+        parsed_response = fromstring(content)
+        ns = self.parent_srv.namespace
+        site = parsed_response.find(".//t:site", namespaces=ns)
+        user = parsed_response.find(".//t:user", namespaces=ns)
+        credentials = parsed_response.find("t:credentials", namespaces=ns)
+        if site is None or user is None or credentials is None:
+            raise ServerResponseError(
+                "",
+                "Unexpected sign-in response",
+                f"Expected site, user and credentials elements in the {ns['t']} namespace. Root element: {parsed_response.tag}",
+                url,
+            )
+        user_id = user.get("id", None)
+        self.parent_srv._set_auth(
+            site.get("id", None), user_id, credentials.get("token", None), site.get("contentUrl", None)
+        )
+        return user_id
+
     @api(version="2.0")
     def sign_in(self, auth_req: "Credentials") -> contextmgr:
         """
@@ -80,12 +99,7 @@ class Auth(Endpoint):
             auth_token=None,
             content_type=XML_CONTENT_TYPE,
         )
-        parsed_response = fromstring(server_response.content)
-        site_id = parsed_response.find(".//t:site", namespaces=self.parent_srv.namespace).get("id", None)
-        site_url = parsed_response.find(".//t:site", namespaces=self.parent_srv.namespace).get("contentUrl", None)
-        user_id = parsed_response.find(".//t:user", namespaces=self.parent_srv.namespace).get("id", None)
-        auth_token = parsed_response.find("t:credentials", namespaces=self.parent_srv.namespace).get("token", None)
-        self.parent_srv._set_auth(site_id, user_id, auth_token, site_url)
+        user_id = self._set_auth_from_response(server_response.content, url)
         logger.info(f"Signed into {self.parent_srv.server_address} as user with id {user_id}")
         if self.parent_srv._use_server_version:
             self.parent_srv.use_server_version()
@@ -153,12 +167,7 @@ class Auth(Endpoint):
             else:
                 raise e
         self._check_status(server_response, url)
-        parsed_response = fromstring(server_response.content)
-        site_id = parsed_response.find(".//t:site", namespaces=self.parent_srv.namespace).get("id", None)
-        site_url = parsed_response.find(".//t:site", namespaces=self.parent_srv.namespace).get("contentUrl", None)
-        user_id = parsed_response.find(".//t:user", namespaces=self.parent_srv.namespace).get("id", None)
-        auth_token = parsed_response.find("t:credentials", namespaces=self.parent_srv.namespace).get("token", None)
-        self.parent_srv._set_auth(site_id, user_id, auth_token, site_url)
+        user_id = self._set_auth_from_response(server_response.content, url)
         logger.info(f"Signed into {self.parent_srv.server_address} as user with id {user_id}")
         return Auth.contextmgr(self.sign_out)
 
