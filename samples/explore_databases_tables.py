@@ -15,6 +15,7 @@
 
 import argparse
 import logging
+import sys
 
 import tableauserverclient as TSC
 
@@ -57,9 +58,8 @@ def main():
     with server.auth.sign_in(tableau_auth):
         # Gets all database items. `.get()` returns only one page; use
         # TSC.Pager to iterate every database on the site.
-        first_page, pagination_item = server.databases.get()
-        print(f"\nThere are {pagination_item.total_available} databases on site: ")
         all_databases = list(TSC.Pager(server.databases))
+        print(f"\nThere are {len(all_databases)} databases on site: ")
         print([database.name for database in all_databases])
 
         if args.database_name:
@@ -67,7 +67,9 @@ def main():
         else:
             matches = all_databases
         if not matches:
-            print("\nNo matching database found.")
+            if args.database_name:
+                sys.exit(f"No database named {args.database_name!r} found.")
+            print("\nNo databases found.")
             return
 
         sample_database = server.databases.get_by_id(matches[0].id)
@@ -91,7 +93,8 @@ def main():
             print(f"\nMetadata API returned errors: {result['errors']}")
             if not databases_data:
                 return
-        table_refs = databases_data[0]["tables"] if databases_data else []
+        # The Metadata API returns null for tables it could not resolve.
+        table_refs = (databases_data[0].get("tables") or []) if databases_data else []
         print(f"\nThere are {len(table_refs)} tables in database {sample_database.name}: ")
         print([table_ref["name"] for table_ref in table_refs])
 
