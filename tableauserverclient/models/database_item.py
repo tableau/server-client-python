@@ -12,7 +12,8 @@ from .property_decorators import (
 
 class DatabaseItem:
     class ContentPermissions:
-        LockedToProject = "LockedToDatabase"
+        LockedToDatabase = "LockedToDatabase"
+        LockedToProject = LockedToDatabase  # the name this constant had before LockedToDatabase was added
         ManagedByOwner = "ManagedByOwner"
 
     def __init__(self, name, description=None, content_permissions=None):
@@ -41,8 +42,6 @@ class DatabaseItem:
         self._default_table_permissions = None
 
         self._data_quality_warnings = None
-
-        self._tables = None
 
     def __str__(self):
         return f"<Database {self._id} '{self.name}'>"
@@ -176,13 +175,11 @@ class DatabaseItem:
 
     @property
     def tables(self):
-        if self._tables is None:
-            error = (
-                "Database tables are not available: the REST API cannot list the tables of a database. "
-                "Use the Metadata API to find them."
-            )
-            raise UnpopulatedPropertyError(error)
-        return self._tables()
+        error = (
+            "Database tables are not available: the REST API cannot list the tables of a database. "
+            "Use the Metadata API to find them."
+        )
+        raise UnpopulatedPropertyError(error)
 
     def _set_values(self, database_values):
         # ID & Settable

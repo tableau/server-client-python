@@ -185,6 +185,38 @@ def test_update_req_sends_content_permissions() -> None:
     assert attrib == {"contentPermissions": "ManagedByOwner"}
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        TSC.DatabaseItem.ContentPermissions.LockedToDatabase,
+        TSC.DatabaseItem.ContentPermissions.LockedToProject,
+        TSC.DatabaseItem.ContentPermissions.ManagedByOwner,
+    ],
+)
+def test_content_permissions_accepts_every_constant(value: str) -> None:
+    item = TSC.DatabaseItem("test", content_permissions=value)
+    item.content_permissions = value
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib == {"contentPermissions": value}
+
+
+def test_content_permissions_round_trips_the_server_value() -> None:
+    item = TSC.DatabaseItem("test")
+    item._set_values({"contentPermissions": "LockedToDatabase"})
+    item.content_permissions = item.content_permissions
+    assert item.content_permissions == "LockedToDatabase"
+
+
+def test_content_permissions_rejects_unknown_value() -> None:
+    with pytest.raises(ValueError):
+        TSC.DatabaseItem("test", content_permissions="Nonsense")
+
+
+def test_tables_property_explains_how_to_find_tables() -> None:
+    with pytest.raises(TSC.models.UnpopulatedPropertyError, match="Metadata API"):
+        TSC.DatabaseItem("test").tables
+
+
 def test_update_tags_not_supported(server) -> None:
     server.version = "3.9"
     item = TSC.DatabaseItem("test")
