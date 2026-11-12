@@ -10,7 +10,6 @@ import requests_mock
 import tableauserverclient as TSC
 from tableauserverclient.config import BYTES_PER_MB
 from tableauserverclient.datetime_helpers import format_datetime
-from tableauserverclient.server.endpoint.endpoint import Success_codes
 
 TEST_ASSET_DIR = Path(__file__).parent / "assets"
 
@@ -514,14 +513,29 @@ def test_set_as_default_for_users_accepts_200(server: TSC.Server) -> None:
     assert 2 == len(results)
 
 
-@pytest.mark.parametrize("code", [199, 300, 400, 500])
-def test_non_2xx_status_is_not_success(code: int) -> None:
-    assert code not in Success_codes
-
-
 @pytest.mark.parametrize("code", [200, 201, 204, 207, 299])
-def test_2xx_status_is_success(code: int) -> None:
-    assert code in Success_codes
+def test_set_as_default_for_users_2xx_status_is_success(server: TSC.Server, code: int) -> None:
+    with requests_mock.mock() as m:
+        m.post(
+            f"{server.custom_views.baseurl}/{VIEW_ID}/default/users",
+            text=SET_AS_DEFAULT_FOR_USERS_XML.read_text(),
+            status_code=code,
+        )
+        results = server.custom_views.set_as_default_for_users(VIEW_ID, [USER_A, USER_B])
+
+    assert 2 == len(results)
+
+
+@pytest.mark.parametrize("code", [400, 404, 409])
+def test_set_as_default_for_users_non_2xx_status_raises(server: TSC.Server, code: int) -> None:
+    error_xml = (
+        '<tsResponse xmlns="http://tableau.com/api"><error code="400000">'
+        "<summary>Bad Request</summary><detail>Rejected.</detail></error></tsResponse>"
+    )
+    with requests_mock.mock() as m:
+        m.post(f"{server.custom_views.baseurl}/{VIEW_ID}/default/users", text=error_xml, status_code=code)
+        with pytest.raises(TSC.ServerResponseError):
+            server.custom_views.set_as_default_for_users(VIEW_ID, [USER_A])
 
 
 def test_set_as_default_for_users_result_without_user_or_error_details(server: TSC.Server) -> None:
@@ -563,6 +577,45 @@ def test_set_as_default_for_users_empty_results_warns(server: TSC.Server, caplog
 
     assert [] == results
     assert "server reported 0 result(s)" in caplog.text
+
+
+def test_set_as_default_for_users_strict_raises_on_empty_results(server: TSC.Server) -> None:
+    body = '<tsResponse xmlns="http://tableau.com/api"><customViewAsUserDefaultResults /></tsResponse>'
+    with requests_mock.mock() as m:
+        m.post(f"{server.custom_views.baseurl}/{VIEW_ID}/default/users", text=body, status_code=207)
+        with pytest.raises(TSC.DefaultViewAssignmentError) as excinfo:
+            server.custom_views.set_as_default_for_users(VIEW_ID, [USER_A, USER_B], strict=True)
+
+    assert [USER_A, USER_B] == [f.user_id for f in excinfo.value.failures]
+    assert "The server reported no result" in str(excinfo.value)
+
+
+def test_set_as_default_for_users_strict_raises_on_missing_user_result(server: TSC.Server) -> None:
+    body = (
+        '<tsResponse xmlns="http://tableau.com/api"><customViewAsUserDefaultResults>'
+        f'<customViewAsUserDefaultViewResult success="true"><user id="{USER_A}" /></customViewAsUserDefaultViewResult>'
+        "</customViewAsUserDefaultResults></tsResponse>"
+    )
+    with requests_mock.mock() as m:
+        m.post(f"{server.custom_views.baseurl}/{VIEW_ID}/default/users", text=body, status_code=207)
+        results = server.custom_views.set_as_default_for_users(VIEW_ID, [USER_A, USER_B])
+        with pytest.raises(TSC.DefaultViewAssignmentError) as excinfo:
+            server.custom_views.set_as_default_for_users(VIEW_ID, [USER_A, USER_B], strict=True)
+
+    assert [USER_A] == [r.user_id for r in results]
+    assert [USER_B] == [f.user_id for f in excinfo.value.failures]
+
+
+@pytest.mark.parametrize("code", [200, 207])
+def test_set_as_default_for_users_error_body_in_2xx_raises(server: TSC.Server, code: int) -> None:
+    error_xml = (
+        '<tsResponse xmlns="http://tableau.com/api"><error code="400000">'
+        "<summary>Bad Request</summary><detail>Rejected.</detail></error></tsResponse>"
+    )
+    with requests_mock.mock() as m:
+        m.post(f"{server.custom_views.baseurl}/{VIEW_ID}/default/users", text=error_xml, status_code=code)
+        with pytest.raises(TSC.ServerResponseError):
+            server.custom_views.set_as_default_for_users(VIEW_ID, [USER_A])
 
 
 def test_set_as_default_for_users_forbidden_raises_server_error(server: TSC.Server) -> None:

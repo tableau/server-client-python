@@ -6,10 +6,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from collections.abc import Iterable, Iterator
 
+from defusedxml.ElementTree import fromstring
+
 from tableauserverclient.config import BYTES_PER_MB, config
 from tableauserverclient.filesys_helpers import get_file_object_size
 from tableauserverclient.server.endpoint.endpoint import QuerysetEndpoint, api
-from tableauserverclient.server.endpoint.exceptions import DefaultViewAssignmentError, MissingRequiredFieldError
+from tableauserverclient.server.endpoint.exceptions import (
+    DefaultViewAssignmentError,
+    MissingRequiredFieldError,
+    ServerResponseError,
+)
 from tableauserverclient.models import UserDefaultViewAssignment, CustomViewItem, PaginationItem, UserItem
 from tableauserverclient.server import (
     RequestFactory,
@@ -447,7 +453,8 @@ class CustomViews(QuerysetEndpoint[CustomViewItem]):
             The users, or their IDs. At most 100.
 
         strict : bool, optional
-            If True, raise DefaultViewAssignmentError after the request when any user failed.
+            If True, raise DefaultViewAssignmentError after the request when any user failed or the
+            server reported no result for a user.
             Users that succeeded are still updated: the call is not all-or-nothing. By default
             failures are only reported in the returned results.
 
@@ -463,8 +470,10 @@ class CustomViews(QuerysetEndpoint[CustomViewItem]):
             If users is a single string rather than a collection
         ValueError
             If there are no users, more than 100 users, or a user without an ID
+        ServerResponseError
+            If the server rejects the request, or answers with an error and no per-user results
         DefaultViewAssignmentError
-            If strict is True and any user failed
+            If strict is True and any user failed or the server reported no result for a user
         """
         view_id = view_item.id if isinstance(view_item, CustomViewItem) else view_item
         if not view_id:
@@ -481,14 +490,25 @@ class CustomViews(QuerysetEndpoint[CustomViewItem]):
         url = f"{self.baseurl}/{view_id}/default/users"
         request = RequestFactory.CustomView.set_as_default_for_users_req(user_list)
         server_response = self.post_request(url, request)
-        results = UserDefaultViewAssignment.list_from_response(server_response.content, self.parent_srv.namespace)
+        namespace = self.parent_srv.namespace
+        results = UserDefaultViewAssignment.list_from_response(server_response.content, namespace)
+        if not results and fromstring(server_response.content).find("t:error", namespaces=namespace) is not None:
+            raise ServerResponseError.from_response(server_response.content, namespace, url)
+        failures = [result for result in results if not result.success]
         if len(results) != len(user_list):
             logger.warning(
                 f"Requested custom view (ID: {view_id}) as default for {len(user_list)} user(s) "
                 f"but the server reported {len(results)} result(s)"
             )
-        failures = [result for result in results if not result.success]
-        logger.info(f"Set custom view (ID: {view_id}) as default for {len(results) - len(failures)} user(s)")
+            reported = {result.user_id for result in results}
+            failures += [
+                UserDefaultViewAssignment(user_id=user_id, success=False, summary="The server reported no result")
+                for user_id in (user.id if isinstance(user, UserItem) else user for user in user_list)
+                if user_id not in reported
+            ]
+        logger.info(
+            f"Set custom view (ID: {view_id}) as default for {sum(result.success for result in results)} user(s)"
+        )
         if failures:
             logger.warning(f"Could not set custom view (ID: {view_id}) as default for {len(failures)} user(s)")
             if strict:
