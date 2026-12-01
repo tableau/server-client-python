@@ -1,6 +1,8 @@
+import logging
 from pathlib import Path
 
 import pytest
+import requests
 import requests_mock
 
 import tableauserverclient as TSC
@@ -74,6 +76,109 @@ def test_sign_in_switches_to_https_when_http_is_rejected() -> None:
     assert server.server_address == "https://secure.example"
     assert m.request_history[0].method == "GET"
     assert m.request_history[-1].url.startswith("https://secure.example/")
+
+
+def test_sign_in_stays_on_http_when_the_probe_raises(caplog: pytest.LogCaptureFixture) -> None:
+    server = TSC.Server("http://plain.example", False)
+    response_xml = SIGN_IN_XML.read_text()
+    with requests_mock.mock() as m:
+        m.get("http://plain.example/api/2.4/serverInfo", exc=requests.ConnectionError("down"))
+        m.post("http://plain.example/api/2.4/auth/signin", text=response_xml)
+        with caplog.at_level(logging.WARNING, logger="TSC"):
+            server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
+
+    assert server.server_address == "http://plain.example"
+    assert m.request_history[-1].url.startswith("http://plain.example/")
+    assert "continues over HTTP" in caplog.text
+
+
+def test_sign_in_stays_on_http_when_https_is_unreachable(caplog: pytest.LogCaptureFixture) -> None:
+    server = TSC.Server("http://secure.example", False)
+    response_xml = SIGN_IN_XML.read_text()
+    with requests_mock.mock() as m:
+        m.get("http://secure.example/api/2.4/serverInfo", status_code=405)
+        m.get("https://secure.example/api/2.4/serverInfo", exc=requests.ConnectionError("tls"))
+        m.post("http://secure.example/api/2.4/auth/signin", text=response_xml)
+        with caplog.at_level(logging.WARNING, logger="TSC"):
+            server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
+
+    assert server.server_address == "http://secure.example"
+    assert m.request_history[-1].url.startswith("http://secure.example/")
+    assert "HTTPS probe" in caplog.text
+    assert "continues over HTTP" in caplog.text
+
+
+def test_sign_in_stays_on_http_when_the_redirect_changes_host() -> None:
+    server = TSC.Server("http://tableau.example", False)
+    response_xml = SIGN_IN_XML.read_text()
+    with requests_mock.mock() as m:
+        m.get(
+            "http://tableau.example/api/2.4/serverInfo",
+            status_code=301,
+            headers={"Location": "https://other.example/api/2.4/serverInfo"},
+        )
+        m.post("http://tableau.example/api/2.4/auth/signin", text=response_xml)
+        server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
+
+    assert server.server_address == "http://tableau.example"
+    assert m.request_history[-1].url.startswith("http://tableau.example/")
+
+
+def test_sign_in_stays_on_http_when_the_redirect_changes_port() -> None:
+    server = TSC.Server("http://tableau.example:8080", False)
+    response_xml = SIGN_IN_XML.read_text()
+    with requests_mock.mock() as m:
+        m.get(
+            "http://tableau.example:8080/api/2.4/serverInfo",
+            status_code=301,
+            headers={"Location": "https://tableau.example:8443/api/2.4/serverInfo"},
+        )
+        m.post("http://tableau.example:8080/api/2.4/auth/signin", text=response_xml)
+        server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
+
+    assert server.server_address == "http://tableau.example:8080"
+
+
+def test_probe_uses_http_options() -> None:
+    server = TSC.Server("http://tableau.example", False)
+    caller_headers = {"X-Test": "1"}
+    server.add_http_options(
+        {
+            "timeout": 7,
+            "verify": False,
+            "proxies": {"http": "http://proxy:8080"},
+            "cert": "client.pem",
+            "headers": caller_headers,
+            "allow_redirects": True,
+        }
+    )
+    seen: dict = {}
+
+    class _Response:
+        is_redirect = True
+        status_code = 301
+        headers = {"Location": "https://tableau.example/api/2.4/serverInfo"}
+
+    def fake_get(url, **kwargs):
+        seen["url"] = url
+        seen["kwargs"] = kwargs
+        return _Response()
+
+    server.session.get = fake_get  # type: ignore[method-assign]
+    server.auth._use_https_if_the_server_requires_it()
+
+    assert seen["url"] == "http://tableau.example/api/2.4/serverInfo"
+    kwargs = seen["kwargs"]
+    assert kwargs["timeout"] == 7
+    assert kwargs["verify"] is False
+    assert kwargs["proxies"] == {"http": "http://proxy:8080"}
+    assert kwargs["cert"] == "client.pem"
+    assert kwargs["allow_redirects"] is False
+    assert kwargs["headers"]["X-Test"] == "1"
+    assert kwargs["headers"]["User-Agent"].startswith("Tableau Server Client/")
+    assert "x-tableau-auth" not in {name.lower() for name in kwargs["headers"]}
+    assert "User-Agent" not in caller_headers
+    assert server.server_address == "https://tableau.example"
 
 
 def test_sign_in(server: TSC.Server) -> None:
