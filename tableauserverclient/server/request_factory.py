@@ -718,7 +718,9 @@ class SiteRequest:
           version. TSC started sending them in #777.
           https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_concepts_versions.htm
         - ``cacheWarmupEnabled``: removed in API 3.19 (Site Methods).
-        - ``attributeCaptureEnabled``: API 3.25 and later (Site Methods).
+        - ``attributeCaptureEnabled``: API 3.18 and later. The Site Methods
+          page lists 3.25. The server accepts the attribute from 3.18, so a
+          gate at 3.25 would drop a value set on 3.18 through 3.24.
         """
         if parent_srv is None or not getattr(parent_srv, "_version_is_explicit", False):
             return True
@@ -834,7 +836,7 @@ class SiteRequest:
             site_element.attrib["autoSuspendRefreshInactivityWindow"] = str(
                 site_item.auto_suspend_refresh_inactivity_window
             )
-        if site_item.attribute_capture_enabled is not None and self._site_version_allows(parent_srv, "3.25"):
+        if site_item.attribute_capture_enabled is not None and self._site_version_allows(parent_srv, "3.18"):
             site_element.attrib["attributeCaptureEnabled"] = str(site_item.attribute_capture_enabled).lower()
 
         return ET.tostring(xml_request)
@@ -942,7 +944,7 @@ class SiteRequest:
             site_element.attrib["autoSuspendRefreshInactivityWindow"] = str(
                 site_item.auto_suspend_refresh_inactivity_window
             )
-        if site_item.attribute_capture_enabled is not None and self._site_version_allows(parent_srv, "3.25"):
+        if site_item.attribute_capture_enabled is not None and self._site_version_allows(parent_srv, "3.18"):
             site_element.attrib["attributeCaptureEnabled"] = str(site_item.attribute_capture_enabled).lower()
 
         return ET.tostring(xml_request)

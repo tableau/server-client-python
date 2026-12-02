@@ -285,8 +285,8 @@ def test_site_request_omits_attributes_the_server_version_does_not_have(build) -
     assert removed.attrib["commentingEnabled"] == "true"
 
     site.attribute_capture_enabled = True
-    assert "attributeCaptureEnabled" not in element("3.24").attrib
-    assert element("3.25").attrib["attributeCaptureEnabled"] == "true"
+    assert "attributeCaptureEnabled" not in element("3.17").attrib
+    assert element("3.18").attrib["attributeCaptureEnabled"] == "true"
 
 
 @pytest.mark.filterwarnings("ignore:FlowsEnabled has been removed")
