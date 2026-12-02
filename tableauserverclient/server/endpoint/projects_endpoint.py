@@ -737,6 +737,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -745,8 +747,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default workbook permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -760,6 +762,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -768,8 +772,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default datasource permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -783,6 +787,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -791,8 +797,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default workbook permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -806,6 +812,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -814,8 +822,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default datarole permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -829,6 +837,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -837,8 +847,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default flow permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -852,6 +862,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -860,8 +872,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default lens permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -875,6 +887,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -883,8 +897,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default virtualconnection permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -898,6 +912,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -906,8 +922,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default database permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------
@@ -921,6 +937,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
     ) -> None:
         """
         Deletes one default permission rule, or each rule in a list, from the project.
+        REST deletes one capability per request. If one DELETE fails partway
+        through the list, the earlier rules are already deleted.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -929,8 +947,8 @@ class Projects(QuerysetEndpoint[ProjectItem]):
         item : ProjectItem
             The project item to delete default table permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the project.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            One permissions rule, or a sequence of them.
 
         Returns
         -------

@@ -194,6 +194,13 @@ class Databases(Endpoint, TaggingMixin):
     def delete_table_default_permissions(
         self, rule: PermissionsRule | Sequence[PermissionsRule], item: DatabaseItem
     ) -> None:
+        """Delete one default table permission rule, or each rule in a list.
+
+        ``rule`` is a ``PermissionsRule`` or a sequence of them. REST deletes
+        one capability per request. If one DELETE fails partway through the
+        list, the earlier rules are already deleted. The argument order is
+        ``rule`` then ``item``.
+        """
         self._default_permissions.delete_default_permission(item, rule, Resource.Table)
 
     @api(version="3.5")
