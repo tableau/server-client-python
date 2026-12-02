@@ -84,7 +84,10 @@ class Subscriptions(Endpoint):
         # supply schedule_id explicitly.
         schedule_id = subscription_item.schedule_id
         if schedule_id is None and subscription_item.schedule is not None:
-            schedule_id = subscription_item.schedule.id
+            schedule = subscription_item.schedule
+            if isinstance(schedule, list):
+                schedule = next(iter(schedule), None)
+            schedule_id = schedule.id if schedule is not None else None
             if schedule_id is not None:
                 subscription_item.schedule_id = schedule_id
         if not (schedule_id or "").strip():
