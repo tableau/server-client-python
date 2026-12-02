@@ -1,5 +1,6 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin, urlparse
 import warnings
 
 from defusedxml.ElementTree import fromstring
@@ -42,6 +43,20 @@ class Auth(Endpoint):
 
         Creates a context manager that will sign out of the server upon exit.
 
+        When ``server_address`` is ``http``, sign-in first sends an
+        unauthenticated ``GET`` of ``serverInfo``, using the same HTTP options
+        as other requests (proxy, client certificate, headers, timeout,
+        verify, and User-Agent) and no auth token. That probe does not follow
+        redirects. A redirect to ``https`` on the same host and port, or an
+        http refusal followed by a successful https probe, changes
+        ``server.server_address`` from ``http`` to ``https`` before the
+        credentials are posted. The new address keeps the original host and
+        port and only changes the scheme. A redirect to another host or
+        another port, including ``https`` on port 443 when the original URL
+        had no port, leaves the address on ``http``. Read ``server_address``
+        again after sign-in if you cached it. If either probe fails, sign-in
+        continues at the original ``http`` address.
+
         Parameters
         ----------
         auth_req : Credentials
@@ -66,6 +81,7 @@ class Auth(Endpoint):
         >>> # call the sign-in method with the auth object
         >>> server.auth.sign_in(tableau_auth)
         """
+        self._use_https_if_the_server_requires_it()
         url = f"{self.baseurl}/signin"
         signin_req = RequestFactory.Auth.signin_req(auth_req)
         # Route through _make_request so signin gets the same redirect handling
@@ -90,6 +106,70 @@ class Auth(Endpoint):
         if self.parent_srv._use_server_version:
             self.parent_srv.use_server_version()
         return Auth.contextmgr(self.sign_out)
+
+    def _probe_parameters(self) -> dict[str, Any]:
+        options = dict(self.parent_srv.http_options)
+        headers = options.get("headers")
+        if isinstance(headers, dict):
+            options["headers"] = dict(headers)
+        parameters = Endpoint.set_parameters(options, None, None, None, {"allow_redirects": False})
+        # The probe has to see the redirect itself. A caller's allow_redirects
+        # setting would hide it inside requests.
+        parameters["allow_redirects"] = False
+        return parameters
+
+    def _use_https_if_the_server_requires_it(self) -> None:
+        """Switch an http address to https before the sign-in POST.
+
+        An http sign-in against a server that requires https is rejected with
+        405, after the credentials have already been sent in cleartext. Probe
+        the unauthenticated serverInfo endpoint first, with the same HTTP
+        options as the sign-in request and no auth token. A redirect to https
+        on the same host and port, or an http refusal that succeeds over
+        https, updates the stored address. The new address keeps that host
+        and port and only changes the scheme, matching the redirect walker.
+        A different host or port is left on http. An http-only server is left
+        unchanged. A failed probe is logged and sign-in continues over http.
+        """
+        address = self.parent_srv.server_address
+        parsed = urlparse(address)
+        if parsed.scheme != "http":
+            return
+        parameters = self._probe_parameters()
+        probe_url = f"{address}/api/{self.parent_srv.version}/serverInfo"
+        try:
+            response = self.parent_srv.session.get(probe_url, **parameters)
+        except Exception as exc:
+            logger.warning(
+                "Could not probe %s before sign-in (%s). Signing in continues over HTTP.",
+                probe_url,
+                exc,
+            )
+            return
+
+        https_address = "https://" + address[len("http://") :]
+        if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("Location") or ""
+            target = urlparse(urljoin(probe_url, location))
+            if target.scheme == "https" and target.netloc == parsed.netloc:
+                self.parent_srv._server_address = https_address
+                logger.info("Server requires HTTPS; signing in at %s", https_address)
+            return
+        if response.status_code not in (400, 403, 405):
+            return
+        https_probe = f"{https_address}/api/{self.parent_srv.version}/serverInfo"
+        try:
+            https_response = self.parent_srv.session.get(https_probe, **parameters)
+        except Exception as exc:
+            logger.warning(
+                "HTTPS probe %s was not reachable (%s). Signing in continues over HTTP.",
+                https_probe,
+                exc,
+            )
+            return
+        if https_response.status_code == 200:
+            self.parent_srv._server_address = https_address
+            logger.info("Server requires HTTPS; signing in at %s", https_address)
 
     # We use the same request that username/password login uses for all auth types.
     # The distinct methods are mostly useful for explicitly showing api version support for each auth type
