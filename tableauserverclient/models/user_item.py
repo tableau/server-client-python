@@ -497,7 +497,7 @@ class UserItem:
                         # typo, the server rejects the row when the request
                         # posts. Warn so the caller has a shot at noticing.
                         warnings.warn(
-                            f"Unknown auth setting {raw_auth!r}; passing through unchanged. "
+                            "Unknown AUTH column value; passing through unchanged. "
                             f"Known values: {sorted(UserItem.CSVImport._AUTH_CANONICAL.values())}",
                             stacklevel=2,
                         )
@@ -629,7 +629,7 @@ class UserItem:
                             # allowlist check so the row still validates.
                             # Matches create_user_from_line's warn-and-pass.
                             warnings.warn(
-                                f"Unknown auth setting {value!r}; passing through unchanged. "
+                                "Unknown AUTH column value; passing through unchanged. "
                                 f"Known values: {sorted(UserItem.CSVImport._AUTH_CANONICAL.values())}",
                                 stacklevel=2,
                             )

@@ -348,12 +348,14 @@ def test_create_user_with_unknown_auth_passes_through_with_warning() -> None:
     # additions; refusing would block CSV imports against newer servers as
     # soon as Tableau ships a new auth type. If the value really is a typo,
     # the server rejects the row when the request posts.
-    with pytest.warns(UserWarning, match="Unknown auth setting"):
+    unknown_auth = "password-fragment"
+    with pytest.warns(UserWarning, match="Unknown AUTH column value") as warning:
         user = TSC.UserItem.CSVImport.create_user_from_line(
-            "username, pword, fname, creator, none, yes, email, NotAnAuthType"
+            f"username, pword, fname, creator, none, yes, email, {unknown_auth}"
         )
+    assert unknown_auth not in str(warning[0].message)
     assert user is not None
-    assert user.auth_setting == "NotAnAuthType"
+    assert user.auth_setting == unknown_auth
 
 
 def test_create_user_with_lowercase_auth_accepted() -> None:
@@ -367,8 +369,10 @@ def test_validate_import_line_warns_on_unknown_auth() -> None:
     # _validate_import_line_or_throw matches create_user_from_line's warn-and-
     # pass behavior on unknown auth values: the same row shouldn't be accepted
     # by one path and rejected by the other.
-    with pytest.warns(UserWarning, match="Unknown auth setting"):
+    unknown_auth = "password-fragment"
+    with pytest.warns(UserWarning, match="Unknown AUTH column value") as warning:
         TSC.UserItem.CSVImport._validate_import_line_or_throw(
-            "username, pword, fname, creator, none, yes, email, NotAnAuthType",
+            f"username, pword, fname, creator, none, yes, email, {unknown_auth}",
             logger,
         )
+    assert unknown_auth not in str(warning[0].message)
