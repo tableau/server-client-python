@@ -40,6 +40,7 @@ UPDATE_XML = TEST_ASSET_DIR / "workbook_update.xml"
 UPDATE_PERMISSIONS = TEST_ASSET_DIR / "workbook_update_permissions.xml"
 UPDATE_CONNECTIONS_XML = TEST_ASSET_DIR / "workbook_update_connections.xml"
 UPDATE_CONNECTIONS_NO_AUTH_XML = TEST_ASSET_DIR / "workbook_update_connections_no_auth.xml"
+UPDATE_CONNECTION_WIF_XML = TEST_ASSET_DIR / "workbook_update_connection_wif.xml"
 
 
 @pytest.fixture(scope="function")
@@ -883,6 +884,45 @@ def test_publish_file_object_of_unknown_type_raises_exception(server: TSC.Server
             server.workbooks.publish(new_workbook, file_object, server.PublishMode.CreateNew)
 
 
+def test_publish_sends_encrypt_extracts_when_set(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    omitted = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert "encryptExtracts" not in fromstring(omitted).find("workbook").attrib
+
+    new_workbook.encrypt_extracts = True
+    encrypted = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert fromstring(encrypted).find("workbook").get("encryptExtracts") == "true"
+
+    new_workbook.encrypt_extracts = False
+    plain = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert fromstring(plain).find("workbook").get("encryptExtracts") == "false"
+
+    new_workbook.encrypt_extracts = None
+    cleared = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert "encryptExtracts" not in fromstring(cleared).find("workbook").attrib
+
+    with pytest.raises(ValueError):
+        new_workbook.encrypt_extracts = "true"  # type: ignore[assignment]
+
+
+def test_publish_does_not_send_encrypt_extracts_read_from_the_server(server: TSC.Server) -> None:
+    response = """
+    <tsResponse xmlns="http://tableau.com/api">
+      <workbook id="wb-1" name="Sample" encryptExtracts="true">
+        <project id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760"/>
+      </workbook>
+    </tsResponse>
+    """
+    fetched = TSC.WorkbookItem.from_response(response, server.namespace)[0]
+    assert fetched.encrypt_extracts is True
+    omitted = RequestFactory.Workbook._generate_xml(fetched)
+    assert "encryptExtracts" not in fromstring(omitted).find("workbook").attrib
+
+    fetched.encrypt_extracts = False
+    chosen = RequestFactory.Workbook._generate_xml(fetched)
+    assert fromstring(chosen).find("workbook").get("encryptExtracts") == "false"
+
+
 def test_publish_multi_connection(server: TSC.Server) -> None:
     new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
     connection1 = TSC.ConnectionItem()
@@ -925,6 +965,43 @@ def test_publish_multi_connection_flat(server: TSC.Server) -> None:
     assert connection_results[1].find("connectionCredentials").get("password", None) == "secret"
 
 
+def test_publish_connection_password_without_a_name(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    named = TSC.ConnectionItem()
+    named.server_address = "sql.test.com"
+    named.connection_credentials = TSC.ConnectionCredentials(None, "secret", True)
+    unnamed = TSC.ConnectionItem()
+    unnamed.server_address = "sql.test.com"
+    unnamed.password = "secret"
+    unnamed.embed_password = True
+
+    for connection in (named, unnamed):
+        response = RequestFactory.Workbook._generate_xml(new_workbook, connections=[connection])
+        credentials = fromstring(response).find(".//connectionCredentials")
+        assert credentials is not None
+        assert "name" not in credentials.attrib
+        assert credentials.get("password") == "secret"
+        assert credentials.get("embed") == "true"
+
+    blank = TSC.ConnectionItem()
+    blank.server_address = "sql.test.com"
+    blank.connection_credentials = TSC.ConnectionCredentials("", "secret", True)
+    response = RequestFactory.Workbook._generate_xml(new_workbook, connections=[blank])
+    credentials = fromstring(response).find(".//connectionCredentials")
+    assert credentials is not None
+    assert credentials.get("name") == ""
+
+
+def test_publish_connection_credentials_require_a_password(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    connection = TSC.ConnectionItem()
+    connection.server_address = "sql.test.com"
+    connection.connection_credentials = TSC.ConnectionCredentials("test", None, True)
+
+    with pytest.raises(ValueError, match="must have a password"):
+        RequestFactory.Workbook._generate_xml(new_workbook, connections=[connection])
+
+
 def test_synchronous_publish_timeout_error(server: TSC.Server) -> None:
     with requests_mock.mock() as m:
         m.register_uri("POST", server.workbooks.baseurl, status_code=504)
@@ -937,6 +1014,8 @@ def test_synchronous_publish_timeout_error(server: TSC.Server) -> None:
 
 
 def test_async_publish_timeout_error(server: TSC.Server) -> None:
+    server.version = "3.0"
+
     with requests_mock.mock() as m:
         m.register_uri("POST", server.workbooks.baseurl, status_code=504)
 
@@ -1073,6 +1152,204 @@ def test_odata_connection(server: TSC.Server) -> None:
 
     assert xml_connection is not None
     assert xml_connection.get("serverAddress") == url
+
+
+@pytest.mark.parametrize(
+    "workgroup_auth_mode, service_account, expected_mode, expected_sa",
+    [
+        (TSC.ConnectionItem.WorkgroupAuthMode.WIF, None, "workload-identity-federation", None),
+        (
+            TSC.ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION,
+            "sa@proj.iam.gserviceaccount.com",
+            "workload-identity-federation-impersonation",
+            "sa@proj.iam.gserviceaccount.com",
+        ),
+    ],
+    ids=["direct", "impersonation"],
+)
+def test_update_connection_wif(
+    server: TSC.Server,
+    workgroup_auth_mode: str,
+    service_account: str | None,
+    expected_mode: str,
+    expected_sa: str | None,
+) -> None:
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    connection = TSC.ConnectionItem()
+    connection._id = "17376070-64d1-4d17-acb4-a56e4b5b1768"
+    connection.workgroup_auth_mode = workgroup_auth_mode
+    if service_account is not None:
+        connection.auth_federation_service_account = service_account
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.workbooks.baseurl}/{workbook.id}/connections/{connection.id}", text=response_xml)
+        server.workbooks.update_connection(workbook, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("workgroupAuthMode") == expected_mode
+    assert xml_connection.get("authFederationServiceAccount") == expected_sa
+
+
+def test_update_connection_wif_switch_from_oauth(server: TSC.Server) -> None:
+    """OAuth -> WIF: WIF attrs ride alongside the existing auth_type."""
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    connection = TSC.ConnectionItem()
+    connection._id = "17376070-64d1-4d17-acb4-a56e4b5b1768"
+    connection.auth_type = "oauth"
+    connection.workgroup_auth_mode = TSC.ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION
+    connection.auth_federation_service_account = "sa@proj.iam.gserviceaccount.com"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.workbooks.baseurl}/{workbook.id}/connections/{connection.id}", text=response_xml)
+        server.workbooks.update_connection(workbook, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("authenticationType") == "oauth"
+    assert xml_connection.get("workgroupAuthMode") == "workload-identity-federation-impersonation"
+    assert xml_connection.get("authFederationServiceAccount") == "sa@proj.iam.gserviceaccount.com"
+
+
+def test_update_connection_wif_cleared_fields_omit_attrs(server: TSC.Server) -> None:
+    """With WIF fields unset, the request omits both WIF attributes.
+
+    Reverting an existing WIF connection to OAuth is a server-side decision
+    (REST reference: resend workgroupAuthMode on every WIF update); TSC
+    simply does not emit the attribute when the ConnectionItem field is
+    unset.
+    """
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    connection = TSC.ConnectionItem()
+    connection._id = "17376070-64d1-4d17-acb4-a56e4b5b1768"
+    connection.auth_type = "oauth"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.workbooks.baseurl}/{workbook.id}/connections/{connection.id}", text=response_xml)
+        server.workbooks.update_connection(workbook, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("authenticationType") == "oauth"
+    assert xml_connection.get("workgroupAuthMode") is None
+    assert xml_connection.get("authFederationServiceAccount") is None
+
+
+def test_update_connection_wif_service_account_without_mode(server: TSC.Server) -> None:
+    """TSC is permissive: a lone service account emits as-is and the server rejects it."""
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    connection = TSC.ConnectionItem()
+    connection._id = "17376070-64d1-4d17-acb4-a56e4b5b1768"
+    connection.auth_federation_service_account = "sa@proj.iam.gserviceaccount.com"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.workbooks.baseurl}/{workbook.id}/connections/{connection.id}", text=response_xml)
+        server.workbooks.update_connection(workbook, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("workgroupAuthMode") is None
+    assert xml_connection.get("authFederationServiceAccount") == "sa@proj.iam.gserviceaccount.com"
+
+
+def test_update_connection_wif_from_response(server: TSC.Server) -> None:
+    """If/when the server echoes WIF attrs, ConnectionItem.from_response surfaces them."""
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    connection = TSC.ConnectionItem()
+    connection._id = "17376070-64d1-4d17-acb4-a56e4b5b1768"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.workbooks.baseurl}/{workbook.id}/connections/{connection.id}", text=response_xml)
+        updated = server.workbooks.update_connection(workbook, connection)
+
+    assert updated is not None
+    assert updated.workgroup_auth_mode == "workload-identity-federation"
+    assert updated.auth_federation_service_account is None
+
+
+def test_update_connection_wif_from_response_absent(server: TSC.Server) -> None:
+    """Older servers (REST < 3.30) don't echo WIF attrs; from_response parses them as None."""
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    connection = TSC.ConnectionItem()
+    connection._id = "17376070-64d1-4d17-acb4-a56e4b5b1768"
+    response_xml = ODATA_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.workbooks.baseurl}/{workbook.id}/connections/{connection.id}", text=response_xml)
+        updated = server.workbooks.update_connection(workbook, connection)
+
+    assert updated is not None
+    assert updated.workgroup_auth_mode is None
+    assert updated.auth_federation_service_account is None
+
+
+@pytest.mark.parametrize(
+    "workgroup_auth_mode, service_account, expected_mode, expected_sa",
+    [
+        (TSC.ConnectionItem.WorkgroupAuthMode.WIF, None, "workload-identity-federation", None),
+        (
+            TSC.ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION,
+            "sa@proj.iam.gserviceaccount.com",
+            "workload-identity-federation-impersonation",
+            "sa@proj.iam.gserviceaccount.com",
+        ),
+    ],
+    ids=["direct", "impersonation"],
+)
+def test_update_workbook_connections_wif(
+    server: TSC.Server,
+    workgroup_auth_mode: str,
+    service_account: str | None,
+    expected_mode: str,
+    expected_sa: str | None,
+) -> None:
+    """Bulk update_connections forwards WIF kwargs onto the single <connection> payload."""
+    response_xml = UPDATE_CONNECTIONS_XML.read_text()
+
+    with requests_mock.Mocker() as m:
+        workbook_id = "1a2b3c4d-5e6f-7a8b-9c0d-112233445566"
+        connection_luids = ["abc12345-def6-7890-gh12-ijklmnopqrst", "1234abcd-5678-efgh-ijkl-0987654321mn"]
+
+        workbook = TSC.WorkbookItem(workbook_id)
+        workbook._id = workbook_id
+        server.version = "3.26"
+        m.put(
+            "http://test/api/3.26/sites/dad65087-b08b-4603-af4e-2887b8aafc67/workbooks/1a2b3c4d-5e6f-7a8b-9c0d-112233445566/connections",
+            text=response_xml,
+        )
+
+        server.workbooks.update_connections(
+            workbook_item=workbook,
+            connection_luids=connection_luids,
+            workgroup_auth_mode=workgroup_auth_mode,
+            auth_federation_service_account=service_account,
+        )
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("workgroupAuthMode") == expected_mode
+    assert xml_connection.get("authFederationServiceAccount") == expected_sa
 
 
 def test_update_workbook_connections(server: TSC.Server) -> None:
