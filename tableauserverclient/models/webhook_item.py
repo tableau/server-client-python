@@ -44,6 +44,12 @@ class WebhookItem:
 
     owner_id : str | None
         The identifier (luid) of the user who owns the webhook.
+
+    is_enabled : bool | None
+        Whether the webhook is enabled. Disabled webhooks do not fire.
+
+    status_change_reason : str | None
+        The reason the webhook status last changed (e.g. why it was disabled).
     """
 
     def __init__(self):
@@ -52,8 +58,10 @@ class WebhookItem:
         self.url: str | None = None
         self._event: str | None = None
         self.owner_id: str | None = None
+        self.is_enabled: bool | None = None
+        self._status_change_reason: str | None = None
 
-    def _set_values(self, id, name, url, event, owner_id):
+    def _set_values(self, id, name, url, event, owner_id, is_enabled=None, status_change_reason=None):
         if id is not None:
             self._id = id
         if name:
@@ -64,10 +72,19 @@ class WebhookItem:
             self.event = event
         if owner_id:
             self.owner_id = owner_id
+        if is_enabled is not None:
+            self.is_enabled = is_enabled
+        if status_change_reason is not None:
+            self._status_change_reason = status_change_reason
 
     @property
     def id(self) -> str | None:
         return self._id
+
+    @property
+    def status_change_reason(self) -> str | None:
+        """Server-set; assignment has no effect on the wire."""
+        return self._status_change_reason
 
     @property
     def event(self) -> str | None:
@@ -84,6 +101,15 @@ class WebhookItem:
         else:
             self._event = f"webhook-source-event-{value}"
 
+    @property
+    def event_tag(self) -> str | None:
+        """Internal event tag as stored (e.g. 'webhook-source-event-datasource-created'
+        or 'webhook-event-user-promoted-admin'). Unlike `event`, this returns the
+        raw tag without stripping the `webhook-source-event-` prefix. Used by the
+        request-factory serializers so they don't reach into the private `_event`.
+        """
+        return self._event
+
     @classmethod
     def from_response(cls: type["WebhookItem"], resp: bytes, ns) -> list["WebhookItem"]:
         all_webhooks_items = list()
@@ -97,8 +123,33 @@ class WebhookItem:
             all_webhooks_items.append(webhook_item)
         return all_webhooks_items
 
+    def _parse_common_tags(self, webhook_xml, ns) -> "WebhookItem":
+        """Merge fields from a server response into this item.
+
+        Used by the update endpoint (matching the convention in users_endpoint
+        and datasources_endpoint) so that locally-set fields are preserved
+        when the server's response omits them.
+        """
+        if not isinstance(webhook_xml, ET.Element):
+            parsed = fromstring(webhook_xml)
+            webhook_xml = parsed.find(".//t:webhook", namespaces=ns)
+        if webhook_xml is not None:
+            (
+                _,
+                name,
+                url,
+                event,
+                _,
+                is_enabled,
+                status_change_reason,
+            ) = self._parse_element(webhook_xml, ns)
+            self._set_values(None, name, url, event, None, is_enabled, status_change_reason)
+        return self
+
     @staticmethod
-    def _parse_element(webhook_xml: ET.Element, ns) -> tuple:
+    def _parse_element(
+        webhook_xml: ET.Element, ns
+    ) -> tuple[str | None, str | None, str | None, str | None, str | None, bool | None, str | None]:
         id = webhook_xml.get("id", None)
         name = webhook_xml.get("name", None)
 
@@ -107,19 +158,27 @@ class WebhookItem:
         if url_tag is not None:
             url = url_tag.get("url", None)
 
-        event = webhook_xml.findall(".//t:webhook-source/*", namespaces=ns)
-        if event is not None and len(event) > 0:
-            event = _parse_event(event)
+        event: str | None = None
+        event_elements = webhook_xml.findall(".//t:webhook-source/*", namespaces=ns)
+        if event_elements:
+            event = _parse_event(event_elements)
 
         owner_id = None
         owner_tag = webhook_xml.find(".//t:owner", namespaces=ns)
         if owner_tag is not None:
             owner_id = owner_tag.get("id", None)
 
-        return id, name, url, event, owner_id
+        is_enabled = None
+        is_enabled_str = webhook_xml.get("isEnabled", None)
+        if is_enabled_str is not None:
+            is_enabled = is_enabled_str.lower() == "true"
+
+        status_change_reason = webhook_xml.get("statusChangeReason", None)
+
+        return id, name, url, event, owner_id, is_enabled, status_change_reason
 
     def __repr__(self) -> str:
-        return f"<Webhook id={self.id} name={self.name} url={self.url} event={self.event}>"
+        return f"<Webhook id={self.id} name={self.name} url={self.url} event={self.event} is_enabled={self.is_enabled}>"
 
 
 class WebhookTestResultItem:
