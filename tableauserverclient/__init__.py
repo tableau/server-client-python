@@ -1,6 +1,9 @@
 from tableauserverclient.bin._version import get_versions
 from tableauserverclient.namespace import NEW_NAMESPACE as DEFAULT_NAMESPACE
 from tableauserverclient.models import (
+    AuthFederationConnectorItem,
+    AuthFederationItem,
+    AuthFederationKeyItem,
     BackgroundJobItem,
     CollectionItem,
     ColumnItem,
@@ -54,6 +57,7 @@ from tableauserverclient.models import (
     ViewItem,
     VirtualConnectionItem,
     WebhookItem,
+    WebhookTestResultItem,
     WeeklyInterval,
     WorkbookItem,
 )
@@ -81,6 +85,10 @@ from tableauserverclient.server import (
     RequestOptions,
     MissingRequiredFieldError,
     FailedSignInError,
+    FlowRunCancelledException,
+    FlowRunFailedException,
+    JobCancelledException,
+    JobFailedException,
     NotSignedInError,
     ServerResponseError,
     Filter,
@@ -91,6 +99,9 @@ from tableauserverclient.server import (
 
 __all__ = [
     "AddResponse",
+    "AuthFederationConnectorItem",
+    "AuthFederationItem",
+    "AuthFederationKeyItem",
     "BackgroundJobItem",
     "CollectionItem",
     "ColumnItem",
@@ -116,6 +127,8 @@ __all__ = [
     "FileObjectW",
     "Filter",
     "FlowItem",
+    "FlowRunCancelledException",
+    "FlowRunFailedException",
     "FlowRunItem",
     "get_versions",
     "GroupItem",
@@ -128,6 +141,8 @@ __all__ = [
     "HyperActionTable",
     "ImageRequestOptions",
     "IntervalItem",
+    "JobCancelledException",
+    "JobFailedException",
     "JobItem",
     "JWTAuth",
     "LinkedTaskFlowRunItem",
@@ -170,6 +185,7 @@ __all__ = [
     "ViewItem",
     "VirtualConnectionItem",
     "WebhookItem",
+    "WebhookTestResultItem",
     "WeeklyInterval",
     "WorkbookItem",
 ]
