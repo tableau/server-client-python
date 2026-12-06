@@ -1,8 +1,10 @@
+import copy
 import logging
 
 from .endpoint import Endpoint, api
+from .exceptions import MissingRequiredFieldError
 from tableauserverclient.server import RequestFactory
-from tableauserverclient.models import WebhookItem, PaginationItem
+from tableauserverclient.models import PaginationItem, WebhookItem, WebhookTestResultItem
 
 from tableauserverclient.helpers.logging import logger
 
@@ -119,7 +121,41 @@ class Webhooks(Endpoint):
         return new_webhook
 
     @api(version="3.6")
-    def test(self, webhook_id: str):
+    def update(self, webhook_item: WebhookItem) -> WebhookItem:
+        """
+        Modifies an existing webhook.
+
+        Fields serialized to the wire: name, url, event, is_enabled. Other
+        fields on the passed `WebhookItem` (e.g. `status_change_reason`,
+        `owner_id`) are not sent.
+
+        REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref.htm#update_webhook
+
+        Parameters
+        ----------
+        webhook_item : WebhookItem
+            The webhook item to update. Must have a valid id.
+
+        Returns
+        -------
+        WebhookItem
+            An object containing information about the updated webhook.
+        """
+        if not webhook_item.id:
+            error = (
+                "Webhook item missing ID. Set webhook_item.id directly, or fetch the "
+                "webhook via webhooks.get_by_id() / webhooks.get() before updating."
+            )
+            raise MissingRequiredFieldError(error)
+        url = f"{self.baseurl}/{webhook_item.id}"
+        update_req = RequestFactory.Webhook.update_req(webhook_item)
+        server_response = self.put_request(url, update_req)
+        logger.info(f"Updated webhook (ID: {webhook_item.id})")
+        updated_webhook = copy.copy(webhook_item)
+        return updated_webhook._parse_common_tags(server_response.content, self.parent_srv.namespace)
+
+    @api(version="3.6")
+    def test(self, webhook_id: str) -> WebhookTestResultItem:
         """
         Tests the specified webhook. Sends an empty payload to the configured
         destination URL of the webhook and returns the response from the server.
@@ -135,13 +171,15 @@ class Webhooks(Endpoint):
 
         Returns
         -------
-        XML Response
+        WebhookTestResultItem
+            The destination's status and body, parsed from webhookTestResult.
 
         """
         if not webhook_id:
             error = "Webhook ID undefined."
             raise ValueError(error)
         url = f"{self.baseurl}/{webhook_id}/test"
-        testOutcome = self.get_request(url)
-        logger.info(f"Testing webhook (ID: {webhook_id} returned {testOutcome})")
-        return testOutcome
+        server_response = self.get_request(url)
+        result = WebhookTestResultItem.from_response(server_response.content, self.parent_srv.namespace)
+        logger.info(f"Testing webhook (ID: {webhook_id}) returned status {result.status}")
+        return result

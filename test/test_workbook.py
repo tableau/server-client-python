@@ -930,6 +930,45 @@ def test_publish_file_object_of_unknown_type_raises_exception(server: TSC.Server
             server.workbooks.publish(new_workbook, file_object, server.PublishMode.CreateNew)
 
 
+def test_publish_sends_encrypt_extracts_when_set(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    omitted = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert "encryptExtracts" not in fromstring(omitted).find("workbook").attrib
+
+    new_workbook.encrypt_extracts = True
+    encrypted = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert fromstring(encrypted).find("workbook").get("encryptExtracts") == "true"
+
+    new_workbook.encrypt_extracts = False
+    plain = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert fromstring(plain).find("workbook").get("encryptExtracts") == "false"
+
+    new_workbook.encrypt_extracts = None
+    cleared = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert "encryptExtracts" not in fromstring(cleared).find("workbook").attrib
+
+    with pytest.raises(ValueError):
+        new_workbook.encrypt_extracts = "true"  # type: ignore[assignment]
+
+
+def test_publish_does_not_send_encrypt_extracts_read_from_the_server(server: TSC.Server) -> None:
+    response = """
+    <tsResponse xmlns="http://tableau.com/api">
+      <workbook id="wb-1" name="Sample" encryptExtracts="true">
+        <project id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760"/>
+      </workbook>
+    </tsResponse>
+    """
+    fetched = TSC.WorkbookItem.from_response(response, server.namespace)[0]
+    assert fetched.encrypt_extracts is True
+    omitted = RequestFactory.Workbook._generate_xml(fetched)
+    assert "encryptExtracts" not in fromstring(omitted).find("workbook").attrib
+
+    fetched.encrypt_extracts = False
+    chosen = RequestFactory.Workbook._generate_xml(fetched)
+    assert fromstring(chosen).find("workbook").get("encryptExtracts") == "false"
+
+
 def test_publish_multi_connection(server: TSC.Server) -> None:
     new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
     connection1 = TSC.ConnectionItem()
@@ -970,6 +1009,43 @@ def test_publish_multi_connection_flat(server: TSC.Server) -> None:
     assert connection_results[0].find("connectionCredentials").get("name", None) == "test"
     assert connection_results[1].get("serverAddress", None) == "pgsql.test.com"
     assert connection_results[1].find("connectionCredentials").get("password", None) == "secret"
+
+
+def test_publish_connection_password_without_a_name(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    named = TSC.ConnectionItem()
+    named.server_address = "sql.test.com"
+    named.connection_credentials = TSC.ConnectionCredentials(None, "secret", True)
+    unnamed = TSC.ConnectionItem()
+    unnamed.server_address = "sql.test.com"
+    unnamed.password = "secret"
+    unnamed.embed_password = True
+
+    for connection in (named, unnamed):
+        response = RequestFactory.Workbook._generate_xml(new_workbook, connections=[connection])
+        credentials = fromstring(response).find(".//connectionCredentials")
+        assert credentials is not None
+        assert "name" not in credentials.attrib
+        assert credentials.get("password") == "secret"
+        assert credentials.get("embed") == "true"
+
+    blank = TSC.ConnectionItem()
+    blank.server_address = "sql.test.com"
+    blank.connection_credentials = TSC.ConnectionCredentials("", "secret", True)
+    response = RequestFactory.Workbook._generate_xml(new_workbook, connections=[blank])
+    credentials = fromstring(response).find(".//connectionCredentials")
+    assert credentials is not None
+    assert credentials.get("name") == ""
+
+
+def test_publish_connection_credentials_require_a_password(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    connection = TSC.ConnectionItem()
+    connection.server_address = "sql.test.com"
+    connection.connection_credentials = TSC.ConnectionCredentials("test", None, True)
+
+    with pytest.raises(ValueError, match="must have a password"):
+        RequestFactory.Workbook._generate_xml(new_workbook, connections=[connection])
 
 
 def test_synchronous_publish_timeout_error(server: TSC.Server) -> None:
