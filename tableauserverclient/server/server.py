@@ -20,6 +20,10 @@ from tableauserverclient.server.endpoint import (
     Projects,
     Auth,
     AuthFederation,
+    BridgeClients,
+    BridgeDomains,
+    BridgePools,
+    BridgeRoutingRules,
     Schedules,
     ServerInfo,
     Tasks,
@@ -234,6 +238,10 @@ class Server:
         self.virtual_connections = VirtualConnections(self)
         self.oidc = OIDC(self)
         self.auth_federation = AuthFederation(self)
+        self.bridge_clients = BridgeClients(self)
+        self.bridge_domains = BridgeDomains(self)
+        self.bridge_pools = BridgePools(self)
+        self.bridge_routing_rules = BridgeRoutingRules(self)
         self.extensions = Extensions(self)
 
         self._http_options = dict()  # must set this before making a server call

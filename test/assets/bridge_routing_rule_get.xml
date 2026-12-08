@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://tableau.com/api https://help.tableau.com/samples/en-us/rest_api/ts-api_3_30.xsd">
+  <routingRule id="d9e8f7a6-b5c4-3210-fedc-ba9876543210" domain="example.com" isBlocked="false" poolId="ebae40a5-d7e4-4214-b3d5-b0715c627b71" poolName="WindowsPool">
+    <project id="11111111-2222-3333-4444-555555555555" name="Finance" isDeleted="false" />
+    <project id="66666666-7777-8888-9999-000000000000" name="Old" isDeleted="true" />
+  </routingRule>
+</tsResponse>
