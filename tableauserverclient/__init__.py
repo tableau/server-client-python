@@ -62,6 +62,20 @@ from tableauserverclient.models import (
     WorkbookItem,
 )
 
+from tableauserverclient.types import (
+    AddResponse,
+    FilePath,
+    FileObjectR,
+    FileObjectW,
+    HasIdpConfigurationID,
+    HyperAction,
+    HyperActionCondition,
+    HyperActionRow,
+    HyperActionTable,
+    PathOrFileR,
+    PathOrFileW,
+)
+
 from tableauserverclient.server import (
     CSVRequestOptions,
     ExcelRequestOptions,
@@ -84,6 +98,7 @@ from tableauserverclient.server import (
 )
 
 __all__ = [
+    "AddResponse",
     "AuthFederationConnectorItem",
     "AuthFederationItem",
     "AuthFederationKeyItem",
@@ -107,6 +122,9 @@ __all__ = [
     "FailedSignInError",
     "FavoriteItem",
     "FileuploadItem",
+    "FilePath",
+    "FileObjectR",
+    "FileObjectW",
     "Filter",
     "FlowItem",
     "FlowRunCancelledException",
@@ -115,7 +133,12 @@ __all__ = [
     "get_versions",
     "GroupItem",
     "GroupSetItem",
+    "HasIdpConfigurationID",
     "HourlyInterval",
+    "HyperAction",
+    "HyperActionCondition",
+    "HyperActionRow",
+    "HyperActionTable",
     "ImageRequestOptions",
     "IntervalItem",
     "JobCancelledException",
@@ -137,6 +160,8 @@ __all__ = [
     "Permission",
     "PermissionsRule",
     "PersonalAccessTokenAuth",
+    "PathOrFileR",
+    "PathOrFileW",
     "ProjectItem",
     "RequestOptions",
     "Resource",
