@@ -1085,6 +1085,10 @@ def test_revisions(server) -> None:
     assert "Cassie" == revisions[2].user_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revisions[2].user_id
 
+    assert "Initial publish" == revisions[0].notes
+    assert revisions[1].notes is None
+    assert 'Fixed "Profit & Loss" totals' == revisions[2].notes
+
 
 def test_delete_revision(server) -> None:
     datasource = TSC.DatasourceItem("project", "test")
