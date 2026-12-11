@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api">
+  <edgePool>
+    <poolList>
+      <pool id="ebae40a5-d7e4-4214-b3d5-b0715c627b71" name="Production Pool" />
+      <domains>
+        <domain name="example.com" status="ALLOWED" />
+        <domain name="*.myco.lan" status="ALLOWED" />
+      </domains>
+    </poolList>
+    <poolList>
+      <pool id="185da21c-1598-4b2f-9137-fa632e935bf1" name="Empty Pool" />
+      <domains />
+    </poolList>
+  </edgePool>
+</tsResponse>

@@ -1,0 +1,347 @@
+from typing import Protocol, TYPE_CHECKING
+from urllib.parse import quote
+
+from tableauserverclient.models.bridge_item import BridgeClientItem, BridgeDomainItem, BridgePoolItem
+from tableauserverclient.server.endpoint.endpoint import Endpoint, api
+from tableauserverclient.server.request_factory import RequestFactory
+
+if TYPE_CHECKING:
+    from tableauserverclient.server.server import Server
+
+
+class HasId(Protocol):
+    @property
+    def id(self) -> str | None: ...
+
+
+class HasName(Protocol):
+    @property
+    def name(self) -> str | None: ...
+
+
+PoolIdentifier = str | HasId
+ClientIdentifier = str | HasId
+DomainIdentifier = str | HasName
+
+
+def _path_id(target: object) -> str:
+    """Return ``target`` URL-encoded for use as a single path segment.
+
+    Rejects None / empty values and encodes ``/`` so an id can't escape its
+    path segment.
+    """
+    if not target or not isinstance(target, str):
+        raise ValueError(f"Invalid id: {target!r}")
+    return quote(target, safe="")
+
+
+def _id_of(target: PoolIdentifier | ClientIdentifier) -> str:
+    return _path_id(target if isinstance(target, str) else target.id)
+
+
+def _pool_id_value(pool: PoolIdentifier) -> str:
+    value = pool if isinstance(pool, str) else pool.id
+    if not value:
+        raise ValueError(f"Invalid pool id: {value!r}")
+    return value
+
+
+def _domain_name(domain: DomainIdentifier) -> str:
+    value = domain if isinstance(domain, str) else domain.name
+    if not value:
+        raise ValueError(f"Invalid domain name: {value!r}")
+    return value
+
+
+class BridgePools(Endpoint):
+    """
+    Tableau Bridge pools for a Tableau Cloud site. Requires REST API version
+    3.28 or later; the caller must be a site administrator.
+    """
+
+    def __init__(self, server: "Server") -> None:
+        self.parent_srv = server
+
+    @property
+    def baseurl(self) -> str:
+        return f"{self.parent_srv.baseurl}/sites/{self.parent_srv.site_id}/bridge-pools"
+
+    @api(version="3.28")
+    def get(self) -> list[BridgePoolItem]:
+        """
+        List the site's Bridge pools, each with the domains routed to it.
+
+        Returns
+        -------
+        list[BridgePoolItem]
+        """
+        response = self.get_request(self.baseurl)
+        return BridgePoolItem.list_from_response(response.content, self.parent_srv.namespace)
+
+    @api(version="3.28")
+    def create(self, pool: BridgePoolItem) -> None:
+        """
+        Create a Bridge pool named ``pool.name``. The server returns no body,
+        so the new pool's id is not returned; call ``get()`` to look it up.
+
+        Parameters
+        ----------
+        pool : BridgePoolItem
+        """
+        req = RequestFactory.BridgePool.name_req(pool)
+        self.post_request(self.baseurl, req)
+
+    @api(version="3.28")
+    def update(self, pool: BridgePoolItem) -> None:
+        """
+        Rename the pool ``pool.id`` to ``pool.name``.
+
+        Parameters
+        ----------
+        pool : BridgePoolItem
+        """
+        url = f"{self.baseurl}/{_id_of(pool)}"
+        req = RequestFactory.BridgePool.name_req(pool)
+        self.patch_request(url, req)
+
+    @api(version="3.28")
+    def delete(self, pool: PoolIdentifier) -> None:
+        """
+        Delete a Bridge pool. The server returns HTTP 400 for reserved system
+        pools.
+
+        Parameters
+        ----------
+        pool : str | BridgePoolItem
+            The pool id, or an item whose ``id`` is set.
+        """
+        self.delete_request(f"{self.baseurl}/{_id_of(pool)}")
+
+
+class BridgeClients(Endpoint):
+    """
+    Tableau Bridge clients registered on a Tableau Cloud site. Requires REST
+    API version 3.28 or later; the caller must be a site administrator.
+    """
+
+    def __init__(self, server: "Server") -> None:
+        self.parent_srv = server
+
+    @property
+    def baseurl(self) -> str:
+        return f"{self.parent_srv.baseurl}/sites/{self.parent_srv.site_id}/bridge-clients"
+
+    @api(version="3.28")
+    def get(
+        self,
+        pool: PoolIdentifier | None = None,
+        only_default_pool: bool = False,
+        only_unassigned: bool = False,
+    ) -> list[BridgeClientItem]:
+        """
+        List Bridge clients. At most one filter may be given; the server
+        returns HTTP 400 for several, so this raises ``ValueError`` first.
+
+        Parameters
+        ----------
+        pool : str | BridgePoolItem | None
+            Only clients in this pool.
+
+        only_default_pool : bool
+            Only clients assigned to the default pool.
+
+        only_unassigned : bool
+            Only clients not assigned to any pool.
+
+        Returns
+        -------
+        list[BridgeClientItem]
+        """
+        params: dict[str, str] = {}
+        if pool is not None:
+            params["poolId"] = _pool_id_value(pool)
+        if only_default_pool:
+            params["onlyDefaultPool"] = "true"
+        if only_unassigned:
+            params["onlyUnassigned"] = "true"
+        if len(params) > 1:
+            raise ValueError("Only one of pool, only_default_pool, and only_unassigned may be given.")
+        response = self.get_request(self.baseurl, parameters={"params": params} if params else None)
+        return BridgeClientItem.list_from_response(response.content, self.parent_srv.namespace)
+
+    @api(version="3.28")
+    def get_by_id(self, client: ClientIdentifier) -> BridgeClientItem:
+        """
+        Get a single Bridge client.
+
+        Parameters
+        ----------
+        client : str | BridgeClientItem
+            The client id, or an item whose ``id`` is set.
+
+        Returns
+        -------
+        BridgeClientItem
+        """
+        response = self.get_request(f"{self.baseurl}/{_id_of(client)}")
+        return BridgeClientItem.from_response(response.content, self.parent_srv.namespace)
+
+    @api(version="3.28")
+    def move_to_pool(self, client: ClientIdentifier, pool: PoolIdentifier) -> None:
+        """
+        Move a Bridge client to a named pool.
+
+        Parameters
+        ----------
+        client : str | BridgeClientItem
+
+        pool : str | BridgePoolItem
+        """
+        req = RequestFactory.BridgeClient.move_to_pool_req(_pool_id_value(pool))
+        self.patch_request(f"{self.baseurl}/{_id_of(client)}", req)
+
+    @api(version="3.28")
+    def move_to_default_pool(self, client: ClientIdentifier) -> None:
+        """
+        Move a Bridge client to the default pool.
+
+        Parameters
+        ----------
+        client : str | BridgeClientItem
+        """
+        req = RequestFactory.BridgeClient.move_req("moveToDefaultPool")
+        self.patch_request(f"{self.baseurl}/{_id_of(client)}", req)
+
+    @api(version="3.28")
+    def move_to_unassigned(self, client: ClientIdentifier) -> None:
+        """
+        Remove a Bridge client from its pool, leaving it unassigned.
+
+        Parameters
+        ----------
+        client : str | BridgeClientItem
+        """
+        req = RequestFactory.BridgeClient.move_req("moveToUnassigned")
+        self.patch_request(f"{self.baseurl}/{_id_of(client)}", req)
+
+    @api(version="3.28")
+    def delete(self, client: ClientIdentifier) -> None:
+        """
+        Delete a Bridge client. This cannot be undone.
+
+        Parameters
+        ----------
+        client : str | BridgeClientItem
+        """
+        self.delete_request(f"{self.baseurl}/{_id_of(client)}")
+
+
+class BridgeDomains(Endpoint):
+    """
+    Domain-to-pool mappings for Tableau Bridge on a Tableau Cloud site.
+    Requires REST API version 3.28 or later; the caller must be a site
+    administrator. For per-project routing, see ``bridge_routing_rules``.
+    """
+
+    def __init__(self, server: "Server") -> None:
+        self.parent_srv = server
+
+    @property
+    def baseurl(self) -> str:
+        return f"{self.parent_srv.baseurl}/sites/{self.parent_srv.site_id}/bridge-domain-maps"
+
+    @api(version="3.28")
+    def get(self) -> list[BridgeDomainItem]:
+        """
+        Get the site's domain mappings.
+
+        Returns
+        -------
+        list[BridgeDomainItem]
+        """
+        response = self.get_request(self.baseurl)
+        return BridgeDomainItem.list_from_response(response.content, self.parent_srv.namespace)
+
+    @api(version="3.28")
+    def add(self, domain: DomainIdentifier, pool: PoolIdentifier) -> None:
+        """
+        Route a domain to a pool.
+
+        Parameters
+        ----------
+        domain : str | BridgeDomainItem
+            The domain name.
+
+        pool : str | BridgePoolItem
+            The pool to route the domain to.
+        """
+        req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), newPoolLuid=_pool_id_value(pool))
+        self.post_request(self.baseurl, req)
+
+    @api(version="3.28")
+    def move(self, domain: DomainIdentifier, pool: PoolIdentifier) -> None:
+        """
+        Move a domain from its current pool to another pool.
+
+        Parameters
+        ----------
+        domain : str | BridgeDomainItem
+
+        pool : str | BridgePoolItem
+        """
+        req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), newPoolLuid=_pool_id_value(pool))
+        self.patch_request(f"{self.baseurl}/change-pool-assignment", req)
+
+    @api(version="3.28")
+    def rename(self, domain: DomainIdentifier, new_name: str) -> None:
+        """
+        Rename a mapped domain.
+
+        Parameters
+        ----------
+        domain : str | BridgeDomainItem
+            The current domain name.
+
+        new_name : str
+        """
+        if not new_name:
+            raise ValueError("new_name is required.")
+        req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), newDomainName=new_name)
+        self.patch_request(f"{self.baseurl}/update-domain-name", req)
+
+    @api(version="3.28")
+    def block(self, domain: DomainIdentifier) -> None:
+        """
+        Block a domain so Bridge stops routing its traffic.
+
+        Parameters
+        ----------
+        domain : str | BridgeDomainItem
+        """
+        req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), isBlocked="true")
+        self.patch_request(f"{self.baseurl}/block-domain", req)
+
+    @api(version="3.28")
+    def unblock(self, domain: DomainIdentifier) -> None:
+        """
+        Unblock a previously blocked domain.
+
+        Parameters
+        ----------
+        domain : str | BridgeDomainItem
+        """
+        req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), isBlocked="false")
+        self.patch_request(f"{self.baseurl}/block-domain", req)
+
+    @api(version="3.28")
+    def remove(self, domain: DomainIdentifier) -> None:
+        """
+        Remove a domain mapping. This is a ``PATCH`` on the server, not a
+        ``DELETE``.
+
+        Parameters
+        ----------
+        domain : str | BridgeDomainItem
+        """
+        req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain))
+        self.patch_request(f"{self.baseurl}/remove-domain", req)

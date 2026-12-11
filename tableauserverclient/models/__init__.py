@@ -3,6 +3,8 @@ from tableauserverclient.models.auth_federation_item import (
     AuthFederationItem,
     AuthFederationKeyItem,
 )
+from tableauserverclient.models.bridge_item import BridgeClientItem, BridgeDomainItem, BridgePoolItem
+from tableauserverclient.models.bridge_routing_rule_item import BridgeRoutingRuleItem, BridgeRoutingRuleProjectItem
 from tableauserverclient.models.collection_item import CollectionItem
 from tableauserverclient.models.column_item import ColumnItem
 from tableauserverclient.models.connection_credentials import ConnectionCredentials
@@ -63,6 +65,11 @@ __all__ = [
     "AuthFederationConnectorItem",
     "AuthFederationItem",
     "AuthFederationKeyItem",
+    "BridgeClientItem",
+    "BridgeDomainItem",
+    "BridgePoolItem",
+    "BridgeRoutingRuleItem",
+    "BridgeRoutingRuleProjectItem",
     "CollectionItem",
     "ColumnItem",
     "ConnectionCredentials",
