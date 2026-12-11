@@ -216,3 +216,15 @@ def test_requires_3_30(server: TSC.Server) -> None:
     server.version = "3.29"
     with pytest.raises(EndpointUnavailableError):
         server.bridge_routing_rules.get()
+
+
+def test_block_rule_with_empty_pool_attributes_has_no_pool(server: TSC.Server) -> None:
+    # Tableau Cloud returns poolId="" and poolName="" for block rules.
+    xml = RULE_BLOCK.read_text().replace('isBlocked="true"', 'isBlocked="true" poolId="" poolName=""')
+    with requests_mock.mock() as m:
+        m.get(f"{server.bridge_routing_rules.baseurl}/{RULE_ID}", text=xml)
+        rule = server.bridge_routing_rules.get_by_id(RULE_ID)
+
+    assert rule.is_blocked is True
+    assert rule.pool_id is None
+    assert rule.pool_name is None

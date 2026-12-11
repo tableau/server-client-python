@@ -79,8 +79,8 @@ class BridgeRoutingRuleItem:
         rule.id = elem.get("id")
         rule.domain = elem.get("domain")
         rule.is_blocked = nullable_str_to_bool(elem.get("isBlocked")) or False
-        rule.pool_id = elem.get("poolId")
-        rule.pool_name = elem.get("poolName")
+        rule.pool_id = elem.get("poolId") or None
+        rule.pool_name = elem.get("poolName") or None
         rule.projects = [BridgeRoutingRuleProjectItem.from_element(p) for p in elem.findall("t:project", namespaces=ns)]
         rule.project_ids = [p.id for p in rule.projects if p.id is not None]
         return rule
