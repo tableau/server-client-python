@@ -136,6 +136,82 @@ class AuthFederationRequest:
         return ET.tostring(elem)
 
 
+class BridgeRoutingRuleRequest:
+    def create_req(self, rule: "BridgeRoutingRuleItem") -> bytes:
+        if not rule.domain:
+            raise ValueError(f"BridgeRoutingRuleItem missing domain: {rule}")
+        if rule.is_blocked:
+            if rule.pool_id or rule.project_ids:
+                raise ValueError(f"A block rule cannot have a pool or projects: {rule}")
+        elif not rule.pool_id:
+            raise ValueError(f"An allow rule requires a pool_id: {rule}")
+        xml_request = ET.Element("tsRequest")
+        rule_element = ET.SubElement(xml_request, "routingRule")
+        rule_element.attrib["domain"] = rule.domain
+        rule_element.attrib["isBlocked"] = str(rule.is_blocked).lower()
+        if rule.pool_id:
+            rule_element.attrib["poolId"] = rule.pool_id
+        for project_id in rule.project_ids:
+            ET.SubElement(rule_element, "project", {"id": project_id})
+        return ET.tostring(xml_request)
+
+    def update_req(self, domain: str | None, is_blocked: bool | None, pool_id: str | None) -> bytes:
+        if domain is None and is_blocked is None and pool_id is None:
+            raise ValueError("At least one of domain, is_blocked, or pool_id must be provided.")
+        if is_blocked and pool_id:
+            raise ValueError("A block rule cannot have a pool_id.")
+        xml_request = ET.Element("tsRequest")
+        rule_element = ET.SubElement(xml_request, "routingRule")
+        if domain is not None:
+            rule_element.attrib["domain"] = domain
+        if is_blocked is not None:
+            rule_element.attrib["isBlocked"] = str(is_blocked).lower()
+        if pool_id is not None:
+            rule_element.attrib["poolId"] = pool_id
+        return ET.tostring(xml_request)
+
+    def projects_req(self, mode: str, project_ids: Iterable[str]) -> bytes:
+        ids = list(project_ids)
+        if not ids:
+            raise ValueError("At least one project id is required.")
+        xml_request = ET.Element("tsRequest")
+        projects_element = ET.SubElement(xml_request, "routingRuleProjects", {"mode": mode})
+        for project_id in ids:
+            ET.SubElement(projects_element, "project", {"id": project_id})
+        return ET.tostring(xml_request)
+
+
+class BridgePoolRequest:
+    def name_req(self, pool: "BridgePoolItem") -> bytes:
+        if not pool.name:
+            raise ValueError(f"BridgePoolItem missing name: {pool}")
+        xml_request = ET.Element("tsRequest")
+        pool_list = ET.SubElement(xml_request, "edgePool")
+        ET.SubElement(pool_list, "pool", {"name": pool.name})
+        return ET.tostring(xml_request)
+
+
+class BridgeClientRequest:
+    def move_to_pool_req(self, pool_id: str) -> bytes:
+        xml_request = ET.Element("tsRequest")
+        move = ET.SubElement(xml_request, "bridgeClientMoveRequest")
+        ET.SubElement(move, "moveToNamedPool", {"poolId": pool_id})
+        return ET.tostring(xml_request)
+
+    def move_req(self, operation: str) -> bytes:
+        xml_request = ET.Element("tsRequest")
+        move = ET.SubElement(xml_request, "bridgeClientMoveRequest")
+        ET.SubElement(move, operation).text = "true"
+        return ET.tostring(xml_request)
+
+
+class BridgeDomainRequest:
+    def req(self, **attributes: str) -> bytes:
+        xml_request = ET.Element("tsRequest")
+        ET.SubElement(xml_request, "bridgeDomain", attributes)
+        return ET.tostring(xml_request)
+
+
 class ColumnRequest:
     def update_req(self, column_item):
         xml_request = ET.Element("tsRequest")
@@ -1874,6 +1950,10 @@ class ExtensionsRequest:
 
 class RequestFactory:
     Auth = AuthRequest()
+    BridgeClient = BridgeClientRequest()
+    BridgeDomain = BridgeDomainRequest()
+    BridgePool = BridgePoolRequest()
+    BridgeRoutingRule = BridgeRoutingRuleRequest()
     AuthFederation = AuthFederationRequest()
     Connection = Connection()
     Column = ColumnRequest()
