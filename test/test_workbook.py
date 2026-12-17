@@ -684,6 +684,36 @@ def test_publish_bridge_refresh_embedded_files_requires_rest_3_30(server: TSC.Se
         assert m.call_count == 0
 
 
+def test_publish_revision_notes_requires_rest_3_30(server: TSC.Server) -> None:
+    """Setting revision notes against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_workbook = TSC.WorkbookItem(
+            name="Sample",
+            project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760",
+            revision_notes="Q4 targets",
+        )
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        with pytest.raises(EndpointUnavailableError, match="revision_notes"):
+            server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        assert m.call_count == 0
+
+
+def test_publish_revision_notes_on_rest_3_30(server: TSC.Server) -> None:
+    """On 3.30 the version check passes and the notes reach the request body."""
+    server.version = "3.30"
+    with requests_mock.mock() as m:
+        m.post(server.workbooks.baseurl, text=PUBLISH_XML.read_text())
+        new_workbook = TSC.WorkbookItem(
+            name="Sample",
+            project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760",
+            revision_notes="Q4 targets",
+        )
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        assert b'revisionNotes="Q4 targets"' in m.last_request.body
+
+
 def test_publish_without_bridge_refresh_embedded_files_needs_no_version_check(server: TSC.Server) -> None:
     """Leaving the opt-in unset must keep working on older REST versions."""
     server.version = "3.29"

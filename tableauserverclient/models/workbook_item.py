@@ -49,6 +49,11 @@ class WorkbookItem:
         sent. Requires REST API 3.30 or later. Publishing with this set raises
         EndpointUnavailableError on a lower REST version.
 
+    revision_notes : str | None, optional
+        Notes for the revision this publish creates, for example why the
+        workbook changed. Requires REST API 3.30 or later; publish raises
+        EndpointUnavailableError on older servers.
+
     Attributes
     ----------
     connections : list[ConnectionItem]
@@ -145,6 +150,7 @@ class WorkbookItem:
         thumbnails_user_id: str | None = None,
         thumbnails_group_id: str | None = None,
         bridge_refresh_embedded_files: bool | None = None,
+        revision_notes: str | None = None,
     ) -> None:
         self._connections = None
         self._content_url = None
@@ -167,6 +173,7 @@ class WorkbookItem:
         self.project_id: str | None = project_id or uuid.uuid4().__str__()
         self.show_tabs = show_tabs
         self.bridge_refresh_embedded_files = bridge_refresh_embedded_files
+        self.revision_notes: str | None = revision_notes
         self.hidden_views: list[str] | None = None
         self.tags: set[str] = set()
         self.data_acceleration_config = {
