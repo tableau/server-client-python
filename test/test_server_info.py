@@ -11,7 +11,6 @@ TEST_ASSET_DIR = Path(__file__).parent / "assets"
 SERVER_INFO_GET_XML = TEST_ASSET_DIR / "server_info_get.xml"
 SERVER_INFO_25_XML = TEST_ASSET_DIR / "server_info_25.xml"
 SERVER_INFO_404 = TEST_ASSET_DIR / "server_info_404.xml"
-SERVER_INFO_AUTH_INFO_XML = TEST_ASSET_DIR / "server_info_auth_info.xml"
 SERVER_INFO_WRONG_SITE = TEST_ASSET_DIR / "server_info_wrong_site.html"
 
 
@@ -40,20 +39,6 @@ def test_server_info_get(server: TSC.Server) -> None:
         assert "3.10" == actual.rest_api_version
 
 
-def test_server_info_use_highest_version_downgrades(server: TSC.Server) -> None:
-    # This is the auth.xml endpoint present back to 9.0 Servers
-    auth_response_xml = SERVER_INFO_AUTH_INFO_XML.read_text()
-    # 10.1 serverInfo response
-    si_response_xml = SERVER_INFO_404.read_text()
-    with requests_mock.mock() as m:
-        # Return a 404 for serverInfo so we can pretend this is an old Server
-        m.get(server.server_address + "/api/2.4/serverInfo", text=si_response_xml, status_code=404)
-        m.get(server.server_address + "/auth?format=xml", text=auth_response_xml)
-        server.use_server_version()
-        # does server-version[9.2] lookup in PRODUCT_TO_REST_VERSION
-        assert server.version == "2.2"
-
-
 def test_server_info_use_highest_version_upgrades(server: TSC.Server) -> None:
     si_response_xml = SERVER_INFO_GET_XML.read_text()
     with requests_mock.mock() as m:
@@ -79,3 +64,16 @@ def test_server_wrong_site(server: TSC.Server) -> None:
         m.get(server.server_info.baseurl, text=response, status_code=404)
         with pytest.raises(NonXMLResponseError):
             server.server_info.get()
+
+
+def test_use_server_version_server_info_not_found(server: TSC.Server, caplog: pytest.LogCaptureFixture) -> None:
+    response_404 = SERVER_INFO_404.read_text()
+    with requests_mock.mock() as m:
+        m.get(server.server_info.baseurl, text=response_404, status_code=404)
+        server.use_server_version()
+
+        # no fallback to the removed legacy /auth?format=xml endpoint
+        assert [server.server_info.baseurl] == [r.url for r in m.request_history]
+
+    assert "2.4" == server.version
+    assert "Could not get version info from server" in caplog.text
