@@ -151,7 +151,7 @@ class WorkbookItem:
         self._webpage_url = None
         self._created_at = None
         self._id: str | None = None
-        self._initial_tags: set = set()
+        self._initial_tags: set[str] = set()
         self._pdf: Callable[[], bytes] | None = None
         self._powerpoint: Callable[[], bytes] | None = None
         self._preview_image: Callable[[], bytes] | None = None
