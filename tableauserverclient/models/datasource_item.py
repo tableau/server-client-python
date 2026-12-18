@@ -109,6 +109,11 @@ class DatasourceItem:
     project_name : str | None
         The name of the project associated with the data source.
 
+    revision_notes : str | None
+        Notes for the revision this publish creates, for example why the data
+        source changed. Requires REST API 3.30 or later; publish raises
+        EndpointUnavailableError on older servers.
+
     server_name : str | None
         The name of the server where the data source is published.
 
@@ -165,6 +170,7 @@ class DatasourceItem:
         self.name: str | None = name
         self.owner_id: str | None = None
         self.project_id: str | None = project_id
+        self.revision_notes: str | None = None
         self.tags: set[str] = set()
         self._connected_workbooks_count: int | None = None
         self._favorites_total: int | None = None

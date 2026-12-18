@@ -218,6 +218,9 @@ class DatasourceRequest:
         if datasource_item.description is not None:
             datasource_element.attrib["description"] = datasource_item.description
 
+        if datasource_item.revision_notes is not None:
+            datasource_element.attrib["revisionNotes"] = datasource_item.revision_notes
+
         if connection_credentials is not None and connections is not None:
             raise RuntimeError("You cannot set both `connections` and `connection_credentials`")
 
@@ -1123,6 +1126,9 @@ class WorkbookRequest:
 
         if workbook_item.description is not None:
             workbook_element.attrib["description"] = workbook_item.description
+
+        if workbook_item.revision_notes is not None:
+            workbook_element.attrib["revisionNotes"] = workbook_item.revision_notes
 
         if workbook_item.hidden_views is not None:
             views_element = ET.SubElement(workbook_element, "views")
