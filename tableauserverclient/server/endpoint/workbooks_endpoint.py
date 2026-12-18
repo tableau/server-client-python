@@ -343,6 +343,8 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
         username: str | None = None,
         password: str | None = None,
         embed_password: bool | None = None,
+        workgroup_auth_mode: str | None = None,
+        auth_federation_service_account: str | None = None,
     ) -> list[ConnectionItem]:
         """
         Bulk updates one or more workbook connections by LUID.
@@ -371,6 +373,20 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
         embed_password : bool, optional
             Whether to embed the password.
 
+        workgroup_auth_mode : str, optional
+            Workload Identity Federation (WIF) auth mode. See
+            ``ConnectionItem.WorkgroupAuthMode`` for allowed values and
+            usage notes. Applied to every connection LUID in this call.
+            Requires Tableau Server REST API 3.30+ with WIF configured on
+            the site.
+
+        auth_federation_service_account : str, optional
+            Service-account email for WIF impersonation. Required with
+            ``ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION`` and
+            rejected by the server with the direct
+            ``ConnectionItem.WorkgroupAuthMode.WIF`` mode. TSC does not
+            validate the combination client-side.
+
         Returns
         -------
         Iterable of str
@@ -385,6 +401,8 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
             username=username,
             password=password,
             embed_password=embed_password,
+            workgroup_auth_mode=workgroup_auth_mode,
+            auth_federation_service_account=auth_federation_service_account,
         )
 
         # Send request
@@ -588,6 +606,11 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
 
         This method populates a PDF with image(s) of the workbook view(s) you
         specify.
+
+        To export several views of a workbook as one PDF with a filter applied,
+        pass the filter with PDFRequestOptions.vf() (REST API 3.23 and later).
+        The server renders a single PDF, so you do not need to download a PDF
+        for each view and merge them yourself.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref.htm#download_workbook_pdf
 
@@ -893,11 +916,18 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
         ValueError
             Workbooks cannot be appended.
 
+        EndpointUnavailableError
+            If workbook_item.bridge_refresh_embedded_files is set and the server
+            REST API version is lower than 3.30.
+
         Returns
         -------
         WorkbookItem | JobItem
             The workbook item or job item that was published.
         """
+        if workbook_item.bridge_refresh_embedded_files is not None:
+            self.parent_srv.assert_at_least_version("3.30", "bridge_refresh_embedded_files")
+
         if isinstance(file, (str, os.PathLike)):
             if not os.path.isfile(file):
                 error = "File path does not lead to an existing file."

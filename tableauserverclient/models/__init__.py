@@ -1,3 +1,8 @@
+from tableauserverclient.models.auth_federation_item import (
+    AuthFederationConnectorItem,
+    AuthFederationItem,
+    AuthFederationKeyItem,
+)
 from tableauserverclient.models.base_item import TableauItem, ContentItem, OwnedItem, TaggableItem
 from tableauserverclient.models.collection_item import CollectionItem
 from tableauserverclient.models.column_item import ColumnItem
@@ -51,7 +56,7 @@ from tableauserverclient.models.task_item import TaskItem
 from tableauserverclient.models.user_item import UserItem
 from tableauserverclient.models.view_item import ViewItem
 from tableauserverclient.models.virtual_connection_item import VirtualConnectionItem
-from tableauserverclient.models.webhook_item import WebhookItem
+from tableauserverclient.models.webhook_item import WebhookItem, WebhookTestResultItem
 from tableauserverclient.models.workbook_item import WorkbookItem
 from tableauserverclient.models.extract_item import ExtractItem
 
@@ -62,6 +67,9 @@ __all__ = [
     "OwnedItem",
     "TaggableItem",
     # Concrete model classes (alphabetical)
+    "AuthFederationConnectorItem",
+    "AuthFederationItem",
+    "AuthFederationKeyItem",
     "CollectionItem",
     "ColumnItem",
     "ConnectionCredentials",
@@ -114,6 +122,7 @@ __all__ = [
     "ViewItem",
     "VirtualConnectionItem",
     "WebhookItem",
+    "WebhookTestResultItem",
     "WorkbookItem",
     "LinkedTaskItem",
     "LinkedTaskStepItem",

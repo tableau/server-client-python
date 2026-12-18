@@ -5,6 +5,45 @@ from .request_options import RequestOptions
 
 
 class Filter:
+    """Represents a single Tableau REST API filter clause.
+
+    A `Filter` is one entry in a `?filter=` query parameter and serializes as
+    ``<field>:<operator>:<value>``. Use one filter per attribute, and pass
+    multiple filters via `RequestOptions.filter.add(...)` if you need to AND
+    conditions.
+
+    Special characters in filter values
+    -----------------------------------
+    The server splits the ``filter`` parameter on commas, so a value that
+    contains a comma cannot be sent: the request fails with ``400065: Bad
+    Request``. URL-encoding the comma or putting a backslash in front of it
+    does not help. From REST API 3.7, other characters, including ``&``, ``:``,
+    ``[`` and ``]``, are matched as written because TSC URL-encodes the query
+    string. Earlier versions do not encode it, so ``&`` ends the filter.
+
+    To find a name that contains a comma, replace the comma with ``*`` and
+    check the results client-side. In testing, ``*`` acted as a wildcard in
+    an ``Equals`` value on workbook names (Tableau Cloud) and project names
+    (REST API 3.31), for example ``name="Sales* Q1 & Q2"`` finds the workbook
+    ``Sales, Q1 & Q2``. The REST API documentation does not describe this
+    behavior or say which versions support it, so confirm it on your Tableau
+    Server version.
+
+    Parameters
+    ----------
+    field : str
+        The field to filter on (e.g. ``RequestOptions.Field.Name``).
+
+    operator : str
+        The operator to apply (e.g. ``RequestOptions.Operator.Equals``,
+        ``In``, ``GreaterThan``).
+
+    value : str | int | bool | datetime | list
+        The value to compare against. Lists require operator ``In``. Datetimes
+        must be timezone-aware and serialize as ISO-8601 UTC. Bools serialize
+        as lowercase ``true``/``false``.
+    """
+
     def __init__(self, field, operator, value):
         self.field = field
         self.operator = operator
