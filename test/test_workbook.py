@@ -37,6 +37,7 @@ PUBLISH_ASYNC_XML = TEST_ASSET_DIR / "workbook_publish_async.xml"
 REFRESH_XML = TEST_ASSET_DIR / "workbook_refresh.xml"
 WORKBOOK_REFRESH_DUPLICATE_XML = TEST_ASSET_DIR / "workbook_refresh_duplicate.xml"
 REVISION_XML = TEST_ASSET_DIR / "workbook_revision.xml"
+REVISION_METADATA_XML = TEST_ASSET_DIR / "workbook_revision_metadata.xml"
 UPDATE_XML = TEST_ASSET_DIR / "workbook_update.xml"
 UPDATE_PERMISSIONS = TEST_ASSET_DIR / "workbook_update_permissions.xml"
 UPDATE_CONNECTIONS_XML = TEST_ASSET_DIR / "workbook_update_connections.xml"
@@ -1142,6 +1143,52 @@ def test_revisions(server: TSC.Server) -> None:
     assert revisions[1].user_id is None
     assert "Cassie" == revisions[2].user_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revisions[2].user_id
+
+    assert "Initial publish" == revisions[0].notes
+    assert revisions[1].notes is None
+    assert 'Fixed "Profit & Loss" totals' == revisions[2].notes
+
+
+def test_get_revision_metadata(server: TSC.Server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.get(
+            f"{server.workbooks.baseurl}/{workbook.id}/revisions/3/metadata",
+            text=REVISION_METADATA_XML.read_text(),
+        )
+        revision = server.workbooks.get_revision_metadata(workbook, "3")
+
+    assert "3" == revision.revision_number
+    assert "Fixed the profit calculation" == revision.notes
+    assert revision.current
+    assert not revision.deleted
+    assert "2026-11-02T09:15:00Z" == format_datetime(revision.created_at)
+    assert "Cassie" == revision.user_name
+    assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revision.user_id
+    assert workbook.id == revision.resource_id
+    assert "test" == revision.resource_name
+
+
+def test_get_revision_metadata_before_3_30(server: TSC.Server) -> None:
+    server.version = "3.29"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        with pytest.raises(EndpointUnavailableError):
+            server.workbooks.get_revision_metadata(workbook, "3")
+        assert not m.called
+
+
+def test_get_revision_metadata_missing_id(server: TSC.Server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+
+    with pytest.raises(TSC.MissingRequiredFieldError):
+        server.workbooks.get_revision_metadata(workbook, "3")
 
 
 def test_delete_revision(server: TSC.Server) -> None:

@@ -15,6 +15,7 @@ class RevisionItem:
         self._created_at: datetime | None = None
         self._user_id: str | None = None
         self._user_name: str | None = None
+        self._notes: str | None = None
 
     @property
     def resource_id(self) -> str | None:
@@ -48,6 +49,10 @@ class RevisionItem:
     def user_name(self) -> str | None:
         return self._user_name
 
+    @property
+    def notes(self) -> str | None:
+        return self._notes
+
     def __repr__(self):
         return (
             "<RevisionItem# revisionNumber={_revision_number} "
@@ -67,6 +72,7 @@ class RevisionItem:
             revision_item._current = string_to_bool(revision_xml.get("current", ""))
             revision_item._deleted = string_to_bool(revision_xml.get("deleted", ""))
             revision_item._created_at = parse_datetime(revision_xml.get("publishedAt", None))
+            revision_item._notes = revision_xml.get("notes", None)
             for user in revision_xml.findall(".//t:publisher", namespaces=ns):
                 revision_item._user_id = user.get("id", None)
                 revision_item._user_name = user.get("name", None)
