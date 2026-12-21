@@ -1245,6 +1245,19 @@ def test_delete_revision(server: TSC.Server) -> None:
         server.workbooks.delete_revision(workbook.id, "3")
 
 
+def test_update_revision_metadata(server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.patch(f"{server.workbooks.baseurl}/{workbook.id}/revisions/3/metadata", status_code=204)
+        server.workbooks.update_revision_metadata(workbook, "3", "Rolled back bad filter")
+
+    assert m.last_request.json() == {"notes": "Rolled back bad filter"}
+    assert m.last_request.headers["Content-Type"] == "application/json"
+
+
 def test_download_revision(server: TSC.Server) -> None:
     with requests_mock.mock() as m, tempfile.TemporaryDirectory() as td:
         m.get(

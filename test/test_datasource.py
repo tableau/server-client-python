@@ -1111,6 +1111,19 @@ def test_delete_revision(server) -> None:
         server.datasources.delete_revision(datasource.id, "3")
 
 
+def test_update_revision_metadata(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.patch(f"{server.datasources.baseurl}/{datasource.id}/revisions/3/metadata", status_code=204)
+        server.datasources.update_revision_metadata(datasource, "3", "")
+
+    assert m.last_request.json() == {"notes": ""}
+    assert m.last_request.headers["Content-Type"] == "application/json"
+
+
 def test_download_revision(server) -> None:
     with requests_mock.mock() as m, tempfile.TemporaryDirectory() as td:
         m.get(
