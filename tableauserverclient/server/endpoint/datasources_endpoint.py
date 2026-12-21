@@ -1108,6 +1108,45 @@ class Datasources(QuerysetEndpoint[DatasourceItem], TaggingMixin[DatasourceItem]
         self.delete_request(url)
         logger.info(f"Deleted single datasource revision (ID: {datasource_id}) (Revision: {revision_number})")
 
+    @api(version="3.30")
+    def get_revision_metadata(self, datasource_item: DatasourceItem, revision_number: str) -> RevisionItem:
+        """
+        Gets the metadata for a specific data source revision, including its notes.
+
+        REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#get_data_source_revision
+
+        Parameters
+        ----------
+        datasource_item : DatasourceItem
+            The data source item to get the revision for.
+
+        revision_number : str
+            The revision number of the data source.
+
+        Returns
+        -------
+        RevisionItem
+            The requested revision.
+
+        Raises
+        ------
+        MissingRequiredFieldError
+            If the data source item is missing an ID.
+
+        ValueError
+            If the revision number is not defined.
+        """
+        if not datasource_item.id:
+            error = "Datasource item missing ID. Datasource must be retrieved from server first."
+            raise MissingRequiredFieldError(error)
+        if revision_number is None:
+            raise ValueError("Revision number undefined.")
+        url = f"{self.baseurl}/{datasource_item.id}/revisions/{revision_number}/metadata"
+        server_response = self.get_request(url)
+        revision = RevisionItem.from_response(server_response.content, self.parent_srv.namespace, datasource_item)[0]
+        logger.info(f"Got revision metadata for datasource (ID: {datasource_item.id}) (Revision: {revision_number})")
+        return revision
+
     # a convenience method
     @api(version="2.8")
     def schedule_extract_refresh(
