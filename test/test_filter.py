@@ -123,3 +123,10 @@ def test_filter_list_rejects_non_in_operator():
 
     with pytest.raises(ValueError):
         TSC.Filter(TSC.RequestOptions.Field.Tags, TSC.RequestOptions.Operator.Equals, ["a", "b"])
+
+
+def test_filter_in_preserves_apostrophes():
+    projects = ["O'Brien", 'Team "A"', "Group B"]
+    filter = TSC.Filter(TSC.RequestOptions.Field.Name, TSC.RequestOptions.Operator.In, projects)
+
+    assert str(filter) == """name:in:[O'Brien,Team "A",Group B]"""
