@@ -80,6 +80,31 @@ def test_evaluate_role() -> None:
         assert actual == line[3], line + [actual]
 
 
+# The CSV format allows blank columns. Each blank role column gets its own default
+# (license: unlicensed, admin: none, publisher: no) and the usual rules apply after that.
+@pytest.mark.parametrize("blank", ["", None])
+@pytest.mark.parametrize(
+    "license_level, admin_level, publisher, expected",
+    [
+        ("viewer", None, None, "Viewer"),
+        ("explorer", None, None, "Explorer"),
+        ("creator", None, None, "Explorer"),
+        ("creator", None, "yes", "Creator"),
+        ("explorer", None, "yes", "ExplorerCanPublish"),
+        ("explorer", "none", None, "Explorer"),
+        ("creator", "site", None, "SiteAdministratorCreator"),
+        ("creator", "system", None, "SiteAdministrator"),
+        (None, "system", "yes", "SiteAdministrator"),
+        (None, "none", "yes", "Unlicensed"),
+        (None, None, "yes", "Unlicensed"),
+        (None, None, None, "Unlicensed"),
+    ],
+)
+def test_evaluate_role_with_blank_columns(license_level, admin_level, publisher, expected, blank) -> None:
+    columns = [blank if value is None else value for value in (license_level, admin_level, publisher)]
+    assert TSC.UserItem.CSVImport._evaluate_site_role(*columns) == expected
+
+
 # _decompose_site_role writes CSV rows that the server (and TSC's own
 # _evaluate_site_role) parse back into a site role. This parametrized test
 # pins the round-trip so a change in either direction can't drift silently.
@@ -139,6 +164,21 @@ def test_populate_user_details_only_some() -> None:
     user = TSC.UserItem.CSVImport.create_user_from_line(values)
     assert user is not None
     assert user.name == "username"
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("username,,,viewer", "Viewer"),
+        ("username,,,viewer,,,", "Viewer"),
+        ("username,,,creator,,yes,email", "Creator"),
+        ("username,pword,fname", "Unlicensed"),
+    ],
+)
+def test_create_user_from_line_with_blank_role_columns(line: str, expected: str) -> None:
+    user = TSC.UserItem.CSVImport.create_user_from_line(line)
+    assert user is not None
+    assert user.site_role == expected
 
 
 def test_validate_user_detail_standard() -> None:
