@@ -48,6 +48,11 @@ class BridgeRoutingRuleItem:
         Optional LUIDs of the projects the rule is limited to. Only used when
         creating a rule; allow rules only. Use ``add_projects`` /
         ``remove_projects`` to change the scope of an existing rule.
+
+        On a rule returned by the server this lists every project the server
+        reports, including ones with ``isDeleted="true"`` (the REST reference
+        returns that flag but does not define it). Use ``projects`` and filter
+        on ``is_deleted`` to exclude them.
     """
 
     def __init__(

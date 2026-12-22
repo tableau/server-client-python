@@ -1,8 +1,9 @@
-import uuid
+import copy
 from collections.abc import Iterable
 from typing import Literal, Protocol, TYPE_CHECKING
 
 from tableauserverclient.models.bridge_routing_rule_item import BridgeRoutingRuleItem
+from tableauserverclient.server.endpoint.bridge_endpoints import _coerce_uuid
 from tableauserverclient.server.endpoint.endpoint import XML_CONTENT_TYPE, Endpoint, api
 from tableauserverclient.server.request_factory import RequestFactory
 
@@ -17,17 +18,6 @@ class HasId(Protocol):
 
 RuleIdentifier = str | HasId
 ProjectIdentifier = str | HasId
-
-
-def _coerce_uuid(target: object) -> str:
-    """Validate ``target`` is a UUID and return its canonical string form.
-
-    Guards every id-taking method against path injection.
-    """
-    try:
-        return str(uuid.UUID(str(target)))
-    except (ValueError, AttributeError, TypeError) as e:
-        raise ValueError(f"Invalid UUID: {target!r}") from e
 
 
 def _rule_id(rule: RuleIdentifier) -> str:
@@ -122,6 +112,9 @@ class BridgeRoutingRules(Endpoint):
         REST API: *Create Routing Rule*, ``POST /sites/{site-luid}/bridge-routing-rules``.
         See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#create_routing_rule
         """
+        if rule.pool_id:
+            rule = copy.copy(rule)
+            rule.pool_id = _coerce_uuid(rule.pool_id)
         req = RequestFactory.BridgeRoutingRule.create_req(rule)
         response = self.post_request(self.baseurl, req)
         return BridgeRoutingRuleItem.from_response(response.content, self.parent_srv.namespace)
@@ -165,6 +158,8 @@ class BridgeRoutingRules(Endpoint):
         See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#update_routing_rule
         """
         url = f"{self.baseurl}/{_rule_id(rule)}"
+        if pool_id is not None:
+            pool_id = _coerce_uuid(pool_id)
         req = RequestFactory.BridgeRoutingRule.update_req(domain, is_blocked, pool_id)
         response = self.patch_request(url, req)
         return BridgeRoutingRuleItem.from_response(response.content, self.parent_srv.namespace)

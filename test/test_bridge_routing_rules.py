@@ -228,3 +228,13 @@ def test_block_rule_with_empty_pool_attributes_has_no_pool(server: TSC.Server) -
     assert rule.is_blocked is True
     assert rule.pool_id is None
     assert rule.pool_name is None
+
+
+@pytest.mark.parametrize("bad", ["not-a-uuid", "abc-123-def-456"])
+def test_rule_pool_id_must_be_uuid(server: TSC.Server, bad: str) -> None:
+    with requests_mock.mock() as m:
+        with pytest.raises(ValueError):
+            server.bridge_routing_rules.create(TSC.BridgeRoutingRuleItem("example.com", pool_id=bad))
+        with pytest.raises(ValueError):
+            server.bridge_routing_rules.update(RULE_ID, pool_id=bad)
+        assert m.call_count == 0

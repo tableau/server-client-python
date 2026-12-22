@@ -97,8 +97,36 @@ def test_pools_id_guard(server: TSC.Server, bad) -> None:
 def test_path_ids_are_encoded(server: TSC.Server) -> None:
     with requests_mock.mock() as m:
         m.delete(requests_mock.ANY, status_code=204)
-        server.bridge_pools.delete("../x")
-        assert m.request_history[0].path.endswith("/bridge-pools/..%2fx")
+        server.bridge_clients.delete("../x")
+        assert m.request_history[0].path.endswith("/bridge-clients/..%2fx")
+
+
+@pytest.mark.parametrize("bad", ["../x", "not-a-uuid", "abc-123-def-456"])
+def test_pool_ids_must_be_uuids(server: TSC.Server, bad: str) -> None:
+    # The REST API documents pool ids as UUIDs and rejects anything else with HTTP 400.
+    with requests_mock.mock() as m:
+        with pytest.raises(ValueError):
+            server.bridge_pools.delete(bad)
+        with pytest.raises(ValueError):
+            server.bridge_clients.move_to_pool(CLIENT_ID, bad)
+        with pytest.raises(ValueError):
+            server.bridge_domains.add("example.com", bad)
+        assert m.call_count == 0
+
+
+def test_pool_id_is_sent_in_canonical_form(server: TSC.Server) -> None:
+    with requests_mock.mock() as m:
+        m.delete(requests_mock.ANY, status_code=204)
+        server.bridge_pools.delete("{" + POOL_ID.upper().replace("-", "") + "}")
+        assert m.request_history[0].path.endswith(f"/bridge-pools/{POOL_ID}")
+
+
+def test_client_ids_are_not_required_to_be_uuids(server: TSC.Server) -> None:
+    # The documented examples use ids like 12345.
+    with requests_mock.mock() as m:
+        m.delete(requests_mock.ANY, status_code=204)
+        server.bridge_clients.delete("12345")
+        assert m.request_history[0].path.endswith("/bridge-clients/12345")
 
 
 # -- Clients -----------------------------------------------------------------

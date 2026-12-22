@@ -1,3 +1,4 @@
+import uuid
 from typing import Protocol, TYPE_CHECKING
 from urllib.parse import quote
 
@@ -35,15 +36,30 @@ def _path_id(target: object) -> str:
     return quote(target, safe="")
 
 
+def _coerce_uuid(target: object) -> str:
+    """Validate ``target`` is a UUID and return its canonical string form.
+
+    The REST API documents pool, routing rule and project ids as UUIDs and
+    answers anything else with HTTP 400, so reject them here. Also guards
+    against path injection. Bridge client ids are *not* validated this way:
+    the documented examples are not UUIDs (for example ``12345``).
+    """
+    try:
+        return str(uuid.UUID(str(target)))
+    except (ValueError, AttributeError, TypeError) as e:
+        raise ValueError(f"Invalid UUID: {target!r}") from e
+
+
 def _id_of(target: PoolIdentifier | ClientIdentifier) -> str:
     return _path_id(target if isinstance(target, str) else target.id)
 
 
 def _pool_id_value(pool: PoolIdentifier) -> str:
+    """Return the pool's id in canonical UUID form, or raise ValueError."""
     value = pool if isinstance(pool, str) else pool.id
     if not value:
         raise ValueError(f"Invalid pool id: {value!r}")
-    return value
+    return _coerce_uuid(value)
 
 
 def _domain_name(domain: DomainIdentifier) -> str:
@@ -117,7 +133,7 @@ class BridgePools(Endpoint):
         REST API: *Update Bridge Pool*, ``PATCH /sites/{site-luid}/bridge-pools/{pool-id}``.
         See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#update_bridge_pool
         """
-        url = f"{self.baseurl}/{_id_of(pool)}"
+        url = f"{self.baseurl}/{_pool_id_value(pool)}"
         req = RequestFactory.BridgePool.name_req(pool)
         self.patch_request(url, req)
 
@@ -137,7 +153,7 @@ class BridgePools(Endpoint):
         REST API: *Delete Bridge Pool*, ``DELETE /sites/{site-luid}/bridge-pools/{pool-id}``.
         See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#delete_bridge_pool
         """
-        self.delete_request(f"{self.baseurl}/{_id_of(pool)}")
+        self.delete_request(f"{self.baseurl}/{_pool_id_value(pool)}")
 
 
 class BridgeClients(Endpoint):
