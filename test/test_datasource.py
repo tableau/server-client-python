@@ -14,6 +14,7 @@ import tableauserverclient as TSC
 from tableauserverclient import ConnectionItem
 from tableauserverclient.datetime_helpers import format_datetime, parse_datetime
 from tableauserverclient.server.endpoint.exceptions import InternalServerError
+from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.endpoint.fileuploads_endpoint import Fileuploads
 from tableauserverclient.server.request_factory import RequestFactory
 
@@ -556,6 +557,17 @@ def test_publish(server) -> None:
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == new_datasource.owner_id
 
 
+def test_publish_revision_notes_requires_rest_3_30(server) -> None:
+    """Setting revision notes against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_datasource = TSC.DatasourceItem("ee8c6e70-43b6-11e6-af4f-f7b0d8e20760", "SampleDS")
+        new_datasource.revision_notes = "Q4 targets"
+        with pytest.raises(EndpointUnavailableError, match="revision_notes"):
+            server.datasources.publish(new_datasource, TEST_ASSET_DIR / "SampleDS.tds", server.PublishMode.CreateNew)
+        assert m.call_count == 0
+
+
 def test_publish_a_non_packaged_file_object(server) -> None:
     response_xml = PUBLISH_XML.read_text()
     with requests_mock.mock() as m:
@@ -941,6 +953,25 @@ def test_publish_multi_connection(server) -> None:
     assert connection_results[1].find("connectionCredentials").get("password", None) == "secret"
 
 
+def test_publish_connection_password_without_a_name(server) -> None:
+    new_datasource = TSC.DatasourceItem(name="Sample", project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    named = TSC.ConnectionItem()
+    named.server_address = "sql.test.com"
+    named.connection_credentials = TSC.ConnectionCredentials(None, "secret", True)
+    unnamed = TSC.ConnectionItem()
+    unnamed.server_address = "sql.test.com"
+    unnamed.password = "secret"
+    unnamed.embed_password = True
+
+    for connection in (named, unnamed):
+        response = RequestFactory.Datasource._generate_xml(new_datasource, connections=[connection])
+        credentials = fromstring(response).find(".//connectionCredentials")
+        assert credentials is not None
+        assert "name" not in credentials.attrib
+        assert credentials.get("password") == "secret"
+        assert credentials.get("embed") == "true"
+
+
 def test_publish_single_connection(server) -> None:
     new_datasource = TSC.DatasourceItem(name="Sample", project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
     connection_creds = TSC.ConnectionCredentials("test", "secret", True)
@@ -1065,6 +1096,10 @@ def test_revisions(server) -> None:
     assert revisions[1].user_id is None
     assert "Cassie" == revisions[2].user_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revisions[2].user_id
+
+    assert "Initial publish" == revisions[0].notes
+    assert revisions[1].notes is None
+    assert 'Fixed "Profit & Loss" totals' == revisions[2].notes
 
 
 def test_delete_revision(server) -> None:

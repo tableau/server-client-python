@@ -627,7 +627,16 @@ class Datasources(QuerysetEndpoint[DatasourceItem], TaggingMixin[DatasourceItem]
         DatasourceItem | JobItem
              The datasource item or job item.
 
+        Raises
+        ------
+        EndpointUnavailableError
+            If datasource_item.revision_notes is set and the server REST API
+            version is lower than 3.30.
+
         """
+        if datasource_item.revision_notes is not None:
+            self.parent_srv.assert_at_least_version("3.30", "revision_notes")
+
         if isinstance(file, (os.PathLike, str)):
             if not os.path.isfile(file):
                 error = "File path does not lead to an existing file."
