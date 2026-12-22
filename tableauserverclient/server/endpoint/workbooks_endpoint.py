@@ -920,6 +920,10 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
             If workbook_item.bridge_refresh_embedded_files is set and the server
             REST API version is lower than 3.30.
 
+        EndpointUnavailableError
+            If workbook_item.revision_notes is set and the server REST API
+            version is lower than 3.30.
+
         Returns
         -------
         WorkbookItem | JobItem
@@ -927,6 +931,8 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
         """
         if workbook_item.bridge_refresh_embedded_files is not None:
             self.parent_srv.assert_at_least_version("3.30", "bridge_refresh_embedded_files")
+        if workbook_item.revision_notes is not None:
+            self.parent_srv.assert_at_least_version("3.30", "revision_notes")
 
         if isinstance(file, (str, os.PathLike)):
             if not os.path.isfile(file):

@@ -14,6 +14,7 @@ import tableauserverclient as TSC
 from tableauserverclient import ConnectionItem
 from tableauserverclient.datetime_helpers import format_datetime, parse_datetime
 from tableauserverclient.server.endpoint.exceptions import InternalServerError
+from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.endpoint.fileuploads_endpoint import Fileuploads
 from tableauserverclient.server.request_factory import RequestFactory
 
@@ -554,6 +555,17 @@ def test_publish(server) -> None:
     assert "ee8c6e70-43b6-11e6-af4f-f7b0d8e20760" == new_datasource.project_id
     assert "default" == new_datasource.project_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == new_datasource.owner_id
+
+
+def test_publish_revision_notes_requires_rest_3_30(server) -> None:
+    """Setting revision notes against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_datasource = TSC.DatasourceItem("ee8c6e70-43b6-11e6-af4f-f7b0d8e20760", "SampleDS")
+        new_datasource.revision_notes = "Q4 targets"
+        with pytest.raises(EndpointUnavailableError, match="revision_notes"):
+            server.datasources.publish(new_datasource, TEST_ASSET_DIR / "SampleDS.tds", server.PublishMode.CreateNew)
+        assert m.call_count == 0
 
 
 def test_publish_a_non_packaged_file_object(server) -> None:
