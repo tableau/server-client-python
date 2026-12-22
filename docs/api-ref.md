@@ -2022,6 +2022,8 @@ datasources.populate_revisions(datasource_item)
 
 Populates the revision history for the specified data source.
 
+Each `RevisionItem` includes the revision's `notes`, if any.
+
 REST API: [Get Data Source Revisions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_data_sources.htm#get_data_source_revisions)
 
 **Parameters**
@@ -12612,6 +12614,8 @@ workbooks.populate_revisions(workbook_item)
 
 Populates the revision history for the specified workbook.
 
+Each `RevisionItem` includes the revision's `notes`, if any.
+
 REST API: [Get Workbook Revisions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_workbooks_and_views.htm#get_workbook_revisions)
 
 **Parameters**
@@ -12637,6 +12641,50 @@ workbook = server.workbooks.get_by_id('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b')
 server.workbooks.populate_revisions(workbook)
 for revision in workbook.revisions:
     print(revision.revision_number, revision.created_at)
+```
+
+<br>
+<br>
+
+#### workbooks.get_revision_metadata
+
+```py
+workbooks.get_revision_metadata(workbook_item, revision_number)
+```
+
+Gets the metadata for a specific workbook revision, including its notes.
+
+REST API: [Get Workbook Revision](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#get_workbook_revision)
+
+**Parameters**
+
+Name | Description
+:--- | :---
+`workbook_item` | The `WorkbookItem` to get the revision for.
+`revision_number` | The revision number of the workbook.
+
+**Exceptions**
+
+Error | Description
+:--- | :---
+`Workbook item missing ID. Workbook must be retrieved from server first.` | Raises an exception if the `workbook_item` does not have an id.
+`Revision number undefined.` | Raises an exception if `revision_number` is `None`.
+`No revision found in response` | Raises an exception if the server response has no revision.
+
+**Returns**
+
+Returns a `RevisionItem` with the revision number, publish time, publisher, whether it is the current revision, and its notes.
+
+**Version**
+
+Version 3.30 and later. See [REST API versions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_concepts_versions.htm).
+
+**Example**
+
+```py
+workbook = server.workbooks.get_by_id('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b')
+revision = server.workbooks.get_revision_metadata(workbook, '3')
+print(revision.revision_number, revision.created_at, revision.notes)
 ```
 
 <br>
