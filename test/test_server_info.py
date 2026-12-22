@@ -22,7 +22,7 @@ def server():
     # Fake signin
     server._site_id = "dad65087-b08b-4603-af4e-2887b8aafc67"
     server._auth_token = "j80k54ll2lfMZ0tv97mlPvvSCRyD0DOM"
-    server.version = "2.4"
+    server.version = "3.0"
 
     return server
 
@@ -55,7 +55,7 @@ def test_server_use_server_version_flag(server: TSC.Server) -> None:
     # version is not updated at construction time
     server = TSC.Server("http://test", use_server_version=True)
     assert server._use_server_version is True
-    assert server.version == "2.4"  # still at default until sign_in
+    assert server.version == "3.0"  # still at default until sign_in
 
 
 def test_server_wrong_site(server: TSC.Server) -> None:
@@ -75,5 +75,5 @@ def test_use_server_version_server_info_not_found(server: TSC.Server, caplog: py
         # no fallback to the removed legacy /auth?format=xml endpoint
         assert [server.server_info.baseurl] == [r.url for r in m.request_history]
 
-    assert "2.4" == server.version
+    assert "3.0" == server.version
     assert "Could not get version info from server" in caplog.text

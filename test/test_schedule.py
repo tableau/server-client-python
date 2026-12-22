@@ -516,11 +516,11 @@ def test_get_tasks_on_schedule(server: TSC.Server) -> None:
 
 def test_get_tasks_skips_methods_the_server_version_does_not_have(server: TSC.Server) -> None:
     schedule_id = "sched-1"
+    server.version = "2.4"
     extracts = f"{server.schedules.siteurl}/{schedule_id}/extracts"
     subscriptions = f"{server.baseurl}/sites/{server.site_id}/subscriptions"
     flows = f"{server.baseurl}/sites/{server.site_id}/tasks/runFlow"
 
-    server.version = "2.4"
     with requests_mock.mock() as m:
         m.get(extracts, text=GET_EXTRACT_TASKS_XML.read_text())
         m.get(subscriptions, text=SUBSCRIPTIONS_XML.read_text())

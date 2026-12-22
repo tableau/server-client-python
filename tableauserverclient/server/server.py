@@ -53,7 +53,7 @@ from tableauserverclient.server.endpoint.exceptions import NotSignedInError
 from tableauserverclient.namespace import Namespace
 
 minimum_supported_server_version = "3.0"
-default_server_version = "2.4"  # first version with the /serverInfo endpoint
+default_server_version = "3.0"  # matches minimum_supported_server_version
 
 
 class _AuthState(NamedTuple):
@@ -358,7 +358,7 @@ class Server:
         self._version_is_explicit = True
 
     def check_at_least_version(self, target: str):
-        server_version = Version(self.version or "2.4")
+        server_version = Version(self.version or default_server_version)
         target_version = Version(target)
         return server_version >= target_version
 
