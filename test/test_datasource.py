@@ -14,6 +14,7 @@ import tableauserverclient as TSC
 from tableauserverclient import ConnectionItem
 from tableauserverclient.datetime_helpers import format_datetime, parse_datetime
 from tableauserverclient.server.endpoint.exceptions import InternalServerError
+from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.endpoint.fileuploads_endpoint import Fileuploads
 from tableauserverclient.server.request_factory import RequestFactory
 
@@ -36,6 +37,7 @@ UPDATE_HYPER_DATA_XML = TEST_ASSET_DIR / "datasource_data_update.xml"
 UPDATE_CONNECTION_XML = TEST_ASSET_DIR / "datasource_connection_update.xml"
 UPDATE_CONNECTIONS_XML = TEST_ASSET_DIR / "datasource_connections_update.xml"
 UPDATE_CONNECTIONS_NO_AUTH_XML = TEST_ASSET_DIR / "datasource_connections_update_no_auth.xml"
+UPDATE_CONNECTION_WIF_XML = TEST_ASSET_DIR / "datasource_update_connection_wif.xml"
 REFRESH_DUPLICATE_XML = TEST_ASSET_DIR / "datasource_refresh_duplicate.xml"
 
 
@@ -237,6 +239,198 @@ def test_update_connection(server) -> None:
         assert "foo" == new_connection.username
 
 
+@pytest.mark.parametrize(
+    "workgroup_auth_mode, service_account, expected_mode, expected_sa",
+    [
+        (TSC.ConnectionItem.WorkgroupAuthMode.WIF, None, "workload-identity-federation", None),
+        (
+            TSC.ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION,
+            "sa@proj.iam.gserviceaccount.com",
+            "workload-identity-federation-impersonation",
+            "sa@proj.iam.gserviceaccount.com",
+        ),
+    ],
+    ids=["direct", "impersonation"],
+)
+def test_update_connection_wif(server, workgroup_auth_mode, service_account, expected_mode, expected_sa) -> None:
+    datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+    connection_id = "be786ae0-d2bf-4a4b-9b34-e2de8d2d4488"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.datasources.baseurl}/{datasource_id}/connections/{connection_id}", text=response_xml)
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        connection = TSC.ConnectionItem()
+        connection._id = connection_id
+        connection.workgroup_auth_mode = workgroup_auth_mode
+        if service_account is not None:
+            connection.auth_federation_service_account = service_account
+        server.datasources.update_connection(datasource, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("workgroupAuthMode") == expected_mode
+    assert xml_connection.get("authFederationServiceAccount") == expected_sa
+
+
+def test_update_connection_wif_switch_from_oauth(server) -> None:
+    """OAuth -> WIF: WIF attrs ride alongside the existing auth_type."""
+    datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+    connection_id = "be786ae0-d2bf-4a4b-9b34-e2de8d2d4488"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.datasources.baseurl}/{datasource_id}/connections/{connection_id}", text=response_xml)
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        connection = TSC.ConnectionItem()
+        connection._id = connection_id
+        connection.auth_type = "oauth"
+        connection.workgroup_auth_mode = TSC.ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION
+        connection.auth_federation_service_account = "sa@proj.iam.gserviceaccount.com"
+        server.datasources.update_connection(datasource, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("authenticationType") == "oauth"
+    assert xml_connection.get("workgroupAuthMode") == "workload-identity-federation-impersonation"
+    assert xml_connection.get("authFederationServiceAccount") == "sa@proj.iam.gserviceaccount.com"
+
+
+def test_update_connection_wif_cleared_fields_omit_attrs(server) -> None:
+    """Unset WIF fields -> no WIF attrs on wire; revert is a server-side decision."""
+    datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+    connection_id = "be786ae0-d2bf-4a4b-9b34-e2de8d2d4488"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.datasources.baseurl}/{datasource_id}/connections/{connection_id}", text=response_xml)
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        connection = TSC.ConnectionItem()
+        connection._id = connection_id
+        connection.auth_type = "oauth"
+        server.datasources.update_connection(datasource, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("authenticationType") == "oauth"
+    assert xml_connection.get("workgroupAuthMode") is None
+    assert xml_connection.get("authFederationServiceAccount") is None
+
+
+def test_update_connection_wif_service_account_without_mode(server) -> None:
+    """TSC is permissive: a lone service account emits as-is and the server rejects it."""
+    datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+    connection_id = "be786ae0-d2bf-4a4b-9b34-e2de8d2d4488"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.datasources.baseurl}/{datasource_id}/connections/{connection_id}", text=response_xml)
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        connection = TSC.ConnectionItem()
+        connection._id = connection_id
+        connection.auth_federation_service_account = "sa@proj.iam.gserviceaccount.com"
+        server.datasources.update_connection(datasource, connection)
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("workgroupAuthMode") is None
+    assert xml_connection.get("authFederationServiceAccount") == "sa@proj.iam.gserviceaccount.com"
+
+
+def test_update_connection_wif_from_response(server) -> None:
+    """When the server echoes WIF attrs, ConnectionItem.from_response surfaces them."""
+    datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+    connection_id = "be786ae0-d2bf-4a4b-9b34-e2de8d2d4488"
+    response_xml = UPDATE_CONNECTION_WIF_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.datasources.baseurl}/{datasource_id}/connections/{connection_id}", text=response_xml)
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        connection = TSC.ConnectionItem()
+        connection._id = connection_id
+        updated = server.datasources.update_connection(datasource, connection)
+
+    assert updated is not None
+    assert updated.workgroup_auth_mode == "workload-identity-federation-impersonation"
+    assert updated.auth_federation_service_account == "sa@proj.iam.gserviceaccount.com"
+
+
+def test_update_connection_wif_from_response_absent(server) -> None:
+    """Older servers (REST < 3.30) don't echo WIF attrs; from_response parses them as None."""
+    datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+    connection_id = "be786ae0-d2bf-4a4b-9b34-e2de8d2d4488"
+    response_xml = UPDATE_CONNECTION_XML.read_text()
+
+    with requests_mock.mock() as m:
+        m.put(f"{server.datasources.baseurl}/{datasource_id}/connections/{connection_id}", text=response_xml)
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        connection = TSC.ConnectionItem()
+        connection._id = connection_id
+        updated = server.datasources.update_connection(datasource, connection)
+
+    assert updated is not None
+    assert updated.workgroup_auth_mode is None
+    assert updated.auth_federation_service_account is None
+
+
+@pytest.mark.parametrize(
+    "workgroup_auth_mode, service_account, expected_mode, expected_sa",
+    [
+        (TSC.ConnectionItem.WorkgroupAuthMode.WIF, None, "workload-identity-federation", None),
+        (
+            TSC.ConnectionItem.WorkgroupAuthMode.WIF_IMPERSONATION,
+            "sa@proj.iam.gserviceaccount.com",
+            "workload-identity-federation-impersonation",
+            "sa@proj.iam.gserviceaccount.com",
+        ),
+    ],
+    ids=["direct", "impersonation"],
+)
+def test_update_connections_wif(server, workgroup_auth_mode, service_account, expected_mode, expected_sa) -> None:
+    """Bulk update_connections forwards WIF kwargs onto the single <connection> payload."""
+    response_xml = UPDATE_CONNECTIONS_XML.read_text()
+
+    with requests_mock.Mocker() as m:
+        datasource_id = "9dbd2263-16b5-46e1-9c43-a76bb8ab65fb"
+        connection_luids = ["be786ae0-d2bf-4a4b-9b34-e2de8d2d4488", "a1b2c3d4-e5f6-7a8b-9c0d-123456789abc"]
+
+        datasource = TSC.DatasourceItem(datasource_id)
+        datasource._id = datasource_id
+        server.version = "3.26"
+        m.put(
+            "http://test/api/3.26/sites/dad65087-b08b-4603-af4e-2887b8aafc67/datasources/9dbd2263-16b5-46e1-9c43-a76bb8ab65fb/connections",
+            text=response_xml,
+        )
+
+        server.datasources.update_connections(
+            datasource_item=datasource,
+            connection_luids=connection_luids,
+            workgroup_auth_mode=workgroup_auth_mode,
+            auth_federation_service_account=service_account,
+        )
+
+        request = m.request_history[0]
+
+    xml_connection = fromstring(request.body).find(".//connection")
+    assert xml_connection is not None
+    assert xml_connection.get("workgroupAuthMode") == expected_mode
+    assert xml_connection.get("authFederationServiceAccount") == expected_sa
+
+
 def test_update_connections(server) -> None:
     populate_xml = POPULATE_CONNECTIONS_XML.read_text()
     response_xml = UPDATE_CONNECTIONS_XML.read_text()
@@ -361,6 +555,17 @@ def test_publish(server) -> None:
     assert "ee8c6e70-43b6-11e6-af4f-f7b0d8e20760" == new_datasource.project_id
     assert "default" == new_datasource.project_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == new_datasource.owner_id
+
+
+def test_publish_revision_notes_requires_rest_3_30(server) -> None:
+    """Setting revision notes against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_datasource = TSC.DatasourceItem("ee8c6e70-43b6-11e6-af4f-f7b0d8e20760", "SampleDS")
+        new_datasource.revision_notes = "Q4 targets"
+        with pytest.raises(EndpointUnavailableError, match="revision_notes"):
+            server.datasources.publish(new_datasource, TEST_ASSET_DIR / "SampleDS.tds", server.PublishMode.CreateNew)
+        assert m.call_count == 0
 
 
 def test_publish_a_non_packaged_file_object(server) -> None:
@@ -748,6 +953,25 @@ def test_publish_multi_connection(server) -> None:
     assert connection_results[1].find("connectionCredentials").get("password", None) == "secret"
 
 
+def test_publish_connection_password_without_a_name(server) -> None:
+    new_datasource = TSC.DatasourceItem(name="Sample", project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    named = TSC.ConnectionItem()
+    named.server_address = "sql.test.com"
+    named.connection_credentials = TSC.ConnectionCredentials(None, "secret", True)
+    unnamed = TSC.ConnectionItem()
+    unnamed.server_address = "sql.test.com"
+    unnamed.password = "secret"
+    unnamed.embed_password = True
+
+    for connection in (named, unnamed):
+        response = RequestFactory.Datasource._generate_xml(new_datasource, connections=[connection])
+        credentials = fromstring(response).find(".//connectionCredentials")
+        assert credentials is not None
+        assert "name" not in credentials.attrib
+        assert credentials.get("password") == "secret"
+        assert credentials.get("embed") == "true"
+
+
 def test_publish_single_connection(server) -> None:
     new_datasource = TSC.DatasourceItem(name="Sample", project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
     connection_creds = TSC.ConnectionCredentials("test", "secret", True)
@@ -794,6 +1018,8 @@ def test_synchronous_publish_timeout_error(server) -> None:
 
 
 def test_async_publish_timeout_error(server) -> None:
+    server.version = "3.0"
+
     with requests_mock.mock() as m:
         m.register_uri("POST", server.datasources.baseurl, status_code=504)
 
@@ -870,6 +1096,10 @@ def test_revisions(server) -> None:
     assert revisions[1].user_id is None
     assert "Cassie" == revisions[2].user_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revisions[2].user_id
+
+    assert "Initial publish" == revisions[0].notes
+    assert revisions[1].notes is None
+    assert 'Fixed "Profit & Loss" totals' == revisions[2].notes
 
 
 def test_delete_revision(server) -> None:

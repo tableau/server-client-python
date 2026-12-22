@@ -8,7 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ['3.10']
+        python-version: ['3.13']
 
     runs-on: ${{ matrix.os }}
 
@@ -46,4 +46,4 @@ jobs:
     - name: Run Mypy tests
       if: always()
       run: |
-        mypy --show-error-codes --disable-error-code misc --disable-error-code import --implicit-optional tableauserverclient test
+        mypy --show-error-codes --disable-error-code misc --disable-error-code import --implicit-optional tableauserverclient test samples
