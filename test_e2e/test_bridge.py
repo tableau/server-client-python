@@ -45,7 +45,9 @@ def _skip_if_unavailable(call):
     except ServerResponseError as exc:
         # Tableau error codes are six digits whose first three are the HTTP status (e.g. 403001).
         if str(exc.code).startswith(("403", "404")):
-            pytest.skip("Bridge APIs are not available to this user or site (Tableau Cloud site admin required)")
+            pytest.skip(
+                f"Bridge APIs are not available to this user or site ({exc.code}; Tableau Cloud site admin required)"
+            )
         raise
 
 
@@ -69,7 +71,11 @@ def make_pool(bridge_site):
 
     yield _make
 
+    # Tests may delete their own pools; only clean up the ones that still exist.
+    existing = {p.id for p in bridge_site.bridge_pools.get()}
     for pool_id in created:
+        if pool_id not in existing:
+            continue
         try:
             bridge_site.bridge_pools.delete(pool_id)
         except ServerResponseError as exc:
@@ -115,9 +121,17 @@ def test_domain_round_trip(bridge_site, make_pool):
     def mapping():
         return next((d for d in bridge_site.bridge_domains.get() if d.name == domain), None)
 
+    # add: POST with existingDomainName + newPoolLuid
     try:
-        # add: POST with existingDomainName + newPoolLuid
         bridge_site.bridge_domains.add(domain, first)
+    except ServerResponseError as exc:
+        # Some sites only support routing rules and reject the older domain maps (403157).
+        # Match the message as well as the undocumented code, so other 403s still fail loudly.
+        if exc.code == "403157" and "Domain Based Pool Mapping is not supported" in str(exc.detail):
+            pytest.skip("Domain-based pool mapping is not supported on this site; use routing rules")
+        raise
+
+    try:
         entry = mapping()
         assert entry is not None
         assert entry.status == "ALLOWED"
@@ -137,7 +151,9 @@ def test_domain_round_trip(bridge_site, make_pool):
         bridge_site.bridge_domains.block(domain)
         assert mapping().status == "BLOCKED"
         bridge_site.bridge_domains.unblock(domain)
-        assert mapping().status == "ALLOWED"
+        # Unblocking removes the domain from the blocked list; it does not restore the pool mapping.
+        after = mapping()
+        assert after is None or after.status != "BLOCKED"
     finally:
         # remove: PATCH remove-domain (not a DELETE)
         if mapping() is not None:

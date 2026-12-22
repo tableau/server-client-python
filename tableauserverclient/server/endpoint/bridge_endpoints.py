@@ -421,7 +421,9 @@ class BridgeDomains(Endpoint):
     @api(version="3.28")
     def unblock(self, domain: DomainIdentifier) -> None:
         """
-        Unblock a previously blocked domain.
+        Unblock a previously blocked domain. The server removes the domain from
+        the blocked list; it does not restore any earlier pool mapping, so the
+        domain no longer appears in ``get()`` until it is added to a pool again.
 
         Parameters
         ----------
