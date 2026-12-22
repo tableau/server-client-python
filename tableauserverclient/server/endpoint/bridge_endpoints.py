@@ -57,6 +57,8 @@ class BridgePools(Endpoint):
     """
     Tableau Bridge pools for a Tableau Cloud site. Requires REST API version
     3.28 or later; the caller must be a site administrator.
+
+    REST API reference: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm
     """
 
     def __init__(self, server: "Server") -> None:
@@ -74,6 +76,11 @@ class BridgePools(Endpoint):
         Returns
         -------
         list[BridgePoolItem]
+
+        Notes
+        -----
+        REST API: *List Bridge Pools*, ``GET /sites/{site-luid}/bridge-pools``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#list_bridge_pools
         """
         response = self.get_request(self.baseurl)
         return BridgePoolItem.list_from_response(response.content, self.parent_srv.namespace)
@@ -87,6 +94,11 @@ class BridgePools(Endpoint):
         Parameters
         ----------
         pool : BridgePoolItem
+
+        Notes
+        -----
+        REST API: *Create Bridge Pool*, ``POST /sites/{site-luid}/bridge-pools``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#create_bridge_pool
         """
         req = RequestFactory.BridgePool.name_req(pool)
         self.post_request(self.baseurl, req)
@@ -99,6 +111,11 @@ class BridgePools(Endpoint):
         Parameters
         ----------
         pool : BridgePoolItem
+
+        Notes
+        -----
+        REST API: *Update Bridge Pool*, ``PATCH /sites/{site-luid}/bridge-pools/{pool-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#update_bridge_pool
         """
         url = f"{self.baseurl}/{_id_of(pool)}"
         req = RequestFactory.BridgePool.name_req(pool)
@@ -114,6 +131,11 @@ class BridgePools(Endpoint):
         ----------
         pool : str | BridgePoolItem
             The pool id, or an item whose ``id`` is set.
+
+        Notes
+        -----
+        REST API: *Delete Bridge Pool*, ``DELETE /sites/{site-luid}/bridge-pools/{pool-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#delete_bridge_pool
         """
         self.delete_request(f"{self.baseurl}/{_id_of(pool)}")
 
@@ -122,6 +144,8 @@ class BridgeClients(Endpoint):
     """
     Tableau Bridge clients registered on a Tableau Cloud site. Requires REST
     API version 3.28 or later; the caller must be a site administrator.
+
+    REST API reference: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm
     """
 
     def __init__(self, server: "Server") -> None:
@@ -156,6 +180,11 @@ class BridgeClients(Endpoint):
         Returns
         -------
         list[BridgeClientItem]
+
+        Notes
+        -----
+        REST API: *List Bridge Clients*, ``GET /sites/{site-luid}/bridge-clients``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#list_bridge_clients
         """
         params: dict[str, str] = {}
         if pool is not None:
@@ -182,6 +211,11 @@ class BridgeClients(Endpoint):
         Returns
         -------
         BridgeClientItem
+
+        Notes
+        -----
+        REST API: *Get Bridge Client*, ``GET /sites/{site-luid}/bridge-clients/{bridge-client-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#get_bridge_client
         """
         response = self.get_request(f"{self.baseurl}/{_id_of(client)}")
         return BridgeClientItem.from_response(response.content, self.parent_srv.namespace)
@@ -196,6 +230,11 @@ class BridgeClients(Endpoint):
         client : str | BridgeClientItem
 
         pool : str | BridgePoolItem
+
+        Notes
+        -----
+        REST API: *Move Bridge Client*, ``PATCH /sites/{site-luid}/bridge-clients/{bridge-client-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#move_bridge_client
         """
         req = RequestFactory.BridgeClient.move_to_pool_req(_pool_id_value(pool))
         self.patch_request(f"{self.baseurl}/{_id_of(client)}", req)
@@ -208,6 +247,11 @@ class BridgeClients(Endpoint):
         Parameters
         ----------
         client : str | BridgeClientItem
+
+        Notes
+        -----
+        REST API: *Move Bridge Client*, ``PATCH /sites/{site-luid}/bridge-clients/{bridge-client-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#move_bridge_client
         """
         req = RequestFactory.BridgeClient.move_req("moveToDefaultPool")
         self.patch_request(f"{self.baseurl}/{_id_of(client)}", req)
@@ -220,6 +264,11 @@ class BridgeClients(Endpoint):
         Parameters
         ----------
         client : str | BridgeClientItem
+
+        Notes
+        -----
+        REST API: *Move Bridge Client*, ``PATCH /sites/{site-luid}/bridge-clients/{bridge-client-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#move_bridge_client
         """
         req = RequestFactory.BridgeClient.move_req("moveToUnassigned")
         self.patch_request(f"{self.baseurl}/{_id_of(client)}", req)
@@ -232,6 +281,11 @@ class BridgeClients(Endpoint):
         Parameters
         ----------
         client : str | BridgeClientItem
+
+        Notes
+        -----
+        REST API: *Delete Bridge Client*, ``DELETE /sites/{site-luid}/bridge-clients/{bridge-client-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#delete_bridge_client
         """
         self.delete_request(f"{self.baseurl}/{_id_of(client)}")
 
@@ -241,6 +295,8 @@ class BridgeDomains(Endpoint):
     Domain-to-pool mappings for Tableau Bridge on a Tableau Cloud site.
     Requires REST API version 3.28 or later; the caller must be a site
     administrator. For per-project routing, see ``bridge_routing_rules``.
+
+    REST API reference: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm
     """
 
     def __init__(self, server: "Server") -> None:
@@ -258,6 +314,11 @@ class BridgeDomains(Endpoint):
         Returns
         -------
         list[BridgeDomainItem]
+
+        Notes
+        -----
+        REST API: *Get Domain Mapping*, ``GET /sites/{site-luid}/bridge-domain-maps``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#get_domain_mapping
         """
         response = self.get_request(self.baseurl)
         return BridgeDomainItem.list_from_response(response.content, self.parent_srv.namespace)
@@ -274,6 +335,11 @@ class BridgeDomains(Endpoint):
 
         pool : str | BridgePoolItem
             The pool to route the domain to.
+
+        Notes
+        -----
+        REST API: *Add Domain to Pool*, ``POST /sites/{site-luid}/bridge-domain-maps``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#add_domain_to_pool
         """
         req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), newPoolLuid=_pool_id_value(pool))
         self.post_request(self.baseurl, req)
@@ -288,6 +354,11 @@ class BridgeDomains(Endpoint):
         domain : str | BridgeDomainItem
 
         pool : str | BridgePoolItem
+
+        Notes
+        -----
+        REST API: *Update Domain Among Pools*, ``PATCH /sites/{site-luid}/bridge-domain-maps/change-pool-assignment``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#update_domain_among_pools
         """
         req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), newPoolLuid=_pool_id_value(pool))
         self.patch_request(f"{self.baseurl}/change-pool-assignment", req)
@@ -303,6 +374,11 @@ class BridgeDomains(Endpoint):
             The current domain name.
 
         new_name : str
+
+        Notes
+        -----
+        REST API: *Update Domain Name*, ``PATCH /sites/{site-luid}/bridge-domain-maps/update-domain-name``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#update_domain_name
         """
         if not new_name:
             raise ValueError("new_name is required.")
@@ -317,6 +393,11 @@ class BridgeDomains(Endpoint):
         Parameters
         ----------
         domain : str | BridgeDomainItem
+
+        Notes
+        -----
+        REST API: *Block Domain*, ``PATCH /sites/{site-luid}/bridge-domain-maps/block-domain``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#block_domain
         """
         req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), isBlocked="true")
         self.patch_request(f"{self.baseurl}/block-domain", req)
@@ -329,6 +410,11 @@ class BridgeDomains(Endpoint):
         Parameters
         ----------
         domain : str | BridgeDomainItem
+
+        Notes
+        -----
+        REST API: *Block Domain*, ``PATCH /sites/{site-luid}/bridge-domain-maps/block-domain``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#block_domain
         """
         req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain), isBlocked="false")
         self.patch_request(f"{self.baseurl}/block-domain", req)
@@ -342,6 +428,11 @@ class BridgeDomains(Endpoint):
         Parameters
         ----------
         domain : str | BridgeDomainItem
+
+        Notes
+        -----
+        REST API: *Delete Domain*, ``PATCH /sites/{site-luid}/bridge-domain-maps/remove-domain``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#delete_domain
         """
         req = RequestFactory.BridgeDomain.req(existingDomainName=_domain_name(domain))
         self.patch_request(f"{self.baseurl}/remove-domain", req)

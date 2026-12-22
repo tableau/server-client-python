@@ -22,6 +22,7 @@ clients are only read.
 """
 
 import uuid
+import warnings
 
 import pytest
 
@@ -42,7 +43,8 @@ def _skip_if_unavailable(call):
     except EndpointUnavailableError:
         pytest.skip("Server REST API version is too old for this endpoint")
     except ServerResponseError as exc:
-        if getattr(exc, "code", None) in ("403", "404") or "403" in str(exc) or "404" in str(exc):
+        # Tableau error codes are six digits whose first three are the HTTP status (e.g. 403001).
+        if str(exc.code).startswith(("403", "404")):
             pytest.skip("Bridge APIs are not available to this user or site (Tableau Cloud site admin required)")
         raise
 
@@ -70,8 +72,8 @@ def make_pool(bridge_site):
     for pool_id in created:
         try:
             bridge_site.bridge_pools.delete(pool_id)
-        except ServerResponseError:
-            pass
+        except ServerResponseError as exc:
+            warnings.warn(f"Could not clean up pool {pool_id}: {exc.code} {exc.summary}")
 
 
 @pytest.fixture
@@ -88,8 +90,8 @@ def make_project(bridge_site):
     for project_id in created:
         try:
             bridge_site.projects.delete(project_id)
-        except ServerResponseError:
-            pass
+        except ServerResponseError as exc:
+            warnings.warn(f"Could not clean up project {project_id}: {exc.code} {exc.summary}")
 
 
 def test_pool_round_trip(bridge_site, make_pool):

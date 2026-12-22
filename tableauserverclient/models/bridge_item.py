@@ -1,4 +1,5 @@
 from datetime import datetime
+from xml.etree.ElementTree import Element
 
 from defusedxml.ElementTree import fromstring
 
@@ -25,14 +26,14 @@ class BridgeDomainItem:
         return f"<{str(self)}>"
 
     @classmethod
-    def from_element(cls, elem) -> "BridgeDomainItem":
+    def from_element(cls, elem: Element) -> "BridgeDomainItem":
         domain = cls(elem.get("name"))
         domain.pool_id = elem.get("poolId")
         domain.status = elem.get("status")
         return domain
 
     @classmethod
-    def list_from_response(cls, raw_xml: bytes, ns) -> list["BridgeDomainItem"]:
+    def list_from_response(cls, raw_xml: bytes, ns: dict[str, str]) -> list["BridgeDomainItem"]:
         root = fromstring(raw_xml)
         list_elem = root.find("t:bridgeDomain", namespaces=ns)
         if list_elem is None:
@@ -58,7 +59,7 @@ class BridgePoolItem:
         return f"<{str(self)}>"
 
     @classmethod
-    def list_from_response(cls, raw_xml: bytes, ns) -> list["BridgePoolItem"]:
+    def list_from_response(cls, raw_xml: bytes, ns: dict[str, str]) -> list["BridgePoolItem"]:
         root = fromstring(raw_xml)
         list_elem = root.find("t:edgePool", namespaces=ns)
         if list_elem is None:
@@ -105,7 +106,7 @@ class BridgeClientItem:
         return f"<{str(self)}>"
 
     @classmethod
-    def from_element(cls, elem) -> "BridgeClientItem":
+    def from_element(cls, elem: Element) -> "BridgeClientItem":
         client = cls()
         client.id = elem.get("id")
         client.name = elem.get("name")
@@ -120,7 +121,7 @@ class BridgeClientItem:
         return client
 
     @classmethod
-    def from_response(cls, raw_xml: bytes, ns) -> "BridgeClientItem":
+    def from_response(cls, raw_xml: bytes, ns: dict[str, str]) -> "BridgeClientItem":
         root = fromstring(raw_xml)
         elem = root.find("t:bridgeClient", namespaces=ns)
         if elem is None:
@@ -128,7 +129,7 @@ class BridgeClientItem:
         return cls.from_element(elem)
 
     @classmethod
-    def list_from_response(cls, raw_xml: bytes, ns) -> list["BridgeClientItem"]:
+    def list_from_response(cls, raw_xml: bytes, ns: dict[str, str]) -> list["BridgeClientItem"]:
         root = fromstring(raw_xml)
         list_elem = root.find("t:bridgeClients", namespaces=ns)
         if list_elem is None:

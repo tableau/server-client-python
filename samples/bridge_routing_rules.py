@@ -26,18 +26,7 @@ import logging
 
 import tableauserverclient as TSC
 
-from _shared import add_common_arguments, build_auth, resolve_credentials
-
-
-def find_id(kind, value, candidates):
-    """Return the id of the one candidate whose id or name equals value."""
-    matches = [c for c in candidates if value in (c.id, c.name)]
-    if not matches:
-        raise SystemExit(f"No {kind} with name or id {value!r} found.")
-    if len(matches) > 1:
-        raise SystemExit(f"{len(matches)} {kind}s match {value!r}; use the id instead.")
-    return matches[0].id
-
+from _shared import add_common_arguments, build_auth, exit_on_server_error, find_by_name_or_id, resolve_credentials
 
 EPILOG = """\
 operations (what you must provide):
@@ -134,11 +123,11 @@ def main():
         rules = server.bridge_routing_rules
 
         def pool_id(value):
-            return find_id("pool", value, server.bridge_pools.get())
+            return find_by_name_or_id("pool", value, server.bridge_pools.get()).id
 
         def project_ids(values):
             projects = list(TSC.Pager(server.projects))
-            return [find_id("project", v, projects) for v in values]
+            return [find_by_name_or_id("project", v, projects).id for v in values]
 
         if args.command == "list":
             found = rules.get()
@@ -176,4 +165,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with exit_on_server_error():
+        main()

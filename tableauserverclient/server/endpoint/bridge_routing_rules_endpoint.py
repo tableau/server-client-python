@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Iterable
-from typing import Protocol, TYPE_CHECKING
+from typing import Literal, Protocol, TYPE_CHECKING
 
 from tableauserverclient.models.bridge_routing_rule_item import BridgeRoutingRuleItem
 from tableauserverclient.server.endpoint.endpoint import XML_CONTENT_TYPE, Endpoint, api
@@ -46,6 +46,8 @@ class BridgeRoutingRules(Endpoint):
     invalid input, 404 for an unknown rule id, and 409 for a rule that
     duplicates or conflicts with an existing one (for example blocking a
     domain that still has allow rules).
+
+    REST API reference: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm
     """
 
     def __init__(self, server: "Server") -> None:
@@ -63,6 +65,11 @@ class BridgeRoutingRules(Endpoint):
         Returns
         -------
         list[BridgeRoutingRuleItem]
+
+        Notes
+        -----
+        REST API: *Get Routing Rules*, ``GET /sites/{site-luid}/bridge-routing-rules``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#get_routing_rules
         """
         response = self.get_request(self.baseurl)
         return BridgeRoutingRuleItem.list_from_response(response.content, self.parent_srv.namespace)
@@ -80,6 +87,11 @@ class BridgeRoutingRules(Endpoint):
         Returns
         -------
         BridgeRoutingRuleItem
+
+        Notes
+        -----
+        REST API: *Get Routing Rule*, ``GET /sites/{site-luid}/bridge-routing-rules/{routing-rule-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#get_routing_rule
         """
         response = self.get_request(f"{self.baseurl}/{_rule_id(rule)}")
         return BridgeRoutingRuleItem.from_response(response.content, self.parent_srv.namespace)
@@ -104,6 +116,11 @@ class BridgeRoutingRules(Endpoint):
         -------
         BridgeRoutingRuleItem
             The created rule, including server-populated project names.
+
+        Notes
+        -----
+        REST API: *Create Routing Rule*, ``POST /sites/{site-luid}/bridge-routing-rules``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#create_routing_rule
         """
         req = RequestFactory.BridgeRoutingRule.create_req(rule)
         response = self.post_request(self.baseurl, req)
@@ -141,6 +158,11 @@ class BridgeRoutingRules(Endpoint):
         Returns
         -------
         BridgeRoutingRuleItem
+
+        Notes
+        -----
+        REST API: *Update Routing Rule*, ``PATCH /sites/{site-luid}/bridge-routing-rules/{routing-rule-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#update_routing_rule
         """
         url = f"{self.baseurl}/{_rule_id(rule)}"
         req = RequestFactory.BridgeRoutingRule.update_req(domain, is_blocked, pool_id)
@@ -157,6 +179,11 @@ class BridgeRoutingRules(Endpoint):
         ----------
         rule : str | BridgeRoutingRuleItem
             The rule id, or an item whose ``id`` is set.
+
+        Notes
+        -----
+        REST API: *Delete Routing Rule*, ``DELETE /sites/{site-luid}/bridge-routing-rules/{routing-rule-id}``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#delete_routing_rule
         """
         self.delete_request(f"{self.baseurl}/{_rule_id(rule)}")
 
@@ -179,6 +206,11 @@ class BridgeRoutingRules(Endpoint):
         -------
         BridgeRoutingRuleItem
             The updated rule.
+
+        Notes
+        -----
+        REST API: *Add Projects to Routing Rule*, ``POST /sites/{site-luid}/bridge-routing-rules/{routing-rule-id}/projects``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#add_projects_to_routing_rule
         """
         return self._change_projects(rule, "add", projects)
 
@@ -201,11 +233,16 @@ class BridgeRoutingRules(Endpoint):
         -------
         BridgeRoutingRuleItem
             The updated rule.
+
+        Notes
+        -----
+        REST API: *Remove Projects from Routing Rule*, ``DELETE /sites/{site-luid}/bridge-routing-rules/{routing-rule-id}/projects``.
+        See https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_bridge.htm#remove_projects_from_routing_rule
         """
         return self._change_projects(rule, "remove", projects)
 
     def _change_projects(
-        self, rule: RuleIdentifier, mode: str, projects: Iterable[ProjectIdentifier]
+        self, rule: RuleIdentifier, mode: Literal["add", "remove"], projects: Iterable[ProjectIdentifier]
     ) -> BridgeRoutingRuleItem:
         url = f"{self.baseurl}/{_rule_id(rule)}/projects"
         project_ids = [_coerce_uuid(p if isinstance(p, str) else p.id) for p in projects]

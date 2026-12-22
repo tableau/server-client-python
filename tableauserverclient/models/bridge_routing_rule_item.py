@@ -1,3 +1,5 @@
+from xml.etree.ElementTree import Element
+
 from defusedxml.ElementTree import fromstring
 
 from tableauserverclient.helpers.strings import nullable_str_to_bool
@@ -16,7 +18,7 @@ class BridgeRoutingRuleProjectItem:
         return f"<{str(self)}>"
 
     @classmethod
-    def from_element(cls, elem) -> "BridgeRoutingRuleProjectItem":
+    def from_element(cls, elem: Element) -> "BridgeRoutingRuleProjectItem":
         project = cls(elem.get("id"))
         project.name = elem.get("name")
         project.is_deleted = nullable_str_to_bool(elem.get("isDeleted")) or False
@@ -74,7 +76,7 @@ class BridgeRoutingRuleItem:
         return f"<{str(self)}>"
 
     @classmethod
-    def from_element(cls, elem, ns) -> "BridgeRoutingRuleItem":
+    def from_element(cls, elem: Element, ns: dict[str, str]) -> "BridgeRoutingRuleItem":
         rule = cls()
         rule.id = elem.get("id")
         rule.domain = elem.get("domain")
@@ -86,7 +88,7 @@ class BridgeRoutingRuleItem:
         return rule
 
     @classmethod
-    def from_response(cls, raw_xml: bytes, ns) -> "BridgeRoutingRuleItem":
+    def from_response(cls, raw_xml: bytes, ns: dict[str, str]) -> "BridgeRoutingRuleItem":
         root = fromstring(raw_xml)
         elem = root.find("t:routingRule", namespaces=ns)
         if elem is None:
@@ -94,7 +96,7 @@ class BridgeRoutingRuleItem:
         return cls.from_element(elem, ns)
 
     @classmethod
-    def list_from_response(cls, raw_xml: bytes, ns) -> list["BridgeRoutingRuleItem"]:
+    def list_from_response(cls, raw_xml: bytes, ns: dict[str, str]) -> list["BridgeRoutingRuleItem"]:
         root = fromstring(raw_xml)
         list_elem = root.find("t:routingRules", namespaces=ns)
         if list_elem is None:

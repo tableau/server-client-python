@@ -1,5 +1,5 @@
 import xml.etree.ElementTree as ET
-from typing import Any, Callable, Concatenate, ParamSpec, TypeVar, TYPE_CHECKING
+from typing import Any, Callable, Concatenate, Literal, ParamSpec, TypeVar, TYPE_CHECKING
 from collections.abc import Iterable
 
 from requests.packages.urllib3.fields import RequestField
@@ -170,7 +170,7 @@ class BridgeRoutingRuleRequest:
             rule_element.attrib["poolId"] = pool_id
         return ET.tostring(xml_request)
 
-    def projects_req(self, mode: str, project_ids: Iterable[str]) -> bytes:
+    def projects_req(self, mode: Literal["add", "remove"], project_ids: Iterable[str]) -> bytes:
         ids = list(project_ids)
         if not ids:
             raise ValueError("At least one project id is required.")

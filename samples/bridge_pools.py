@@ -17,18 +17,7 @@ import logging
 
 import tableauserverclient as TSC
 
-from _shared import add_common_arguments, build_auth, resolve_credentials
-
-
-def find_pool(server, value):
-    """Return the one pool whose id or name equals value."""
-    matches = [p for p in server.bridge_pools.get() if value in (p.id, p.name)]
-    if not matches:
-        raise SystemExit(f"No pool with name or id {value!r} found.")
-    if len(matches) > 1:
-        raise SystemExit(f"{len(matches)} pools are named {value!r}; use the id instead.")
-    return matches[0]
-
+from _shared import add_common_arguments, build_auth, exit_on_server_error, find_pool, resolve_credentials
 
 EPILOG = """\
 operations (what you must provide):
@@ -90,4 +79,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with exit_on_server_error():
+        main()
