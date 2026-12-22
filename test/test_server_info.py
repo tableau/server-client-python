@@ -77,3 +77,13 @@ def test_use_server_version_server_info_not_found(server: TSC.Server, caplog: py
 
     assert "3.0" == server.version
     assert "Could not get version info from server" in caplog.text
+
+
+def test_use_server_version_endpoint_unavailable(server: TSC.Server, caplog: pytest.LogCaptureFixture) -> None:
+    response_404001 = SERVER_INFO_404.read_text().replace("404003", "404001")
+    with requests_mock.mock() as m:
+        m.get(server.server_info.baseurl, text=response_404001, status_code=404)
+        server.use_server_version()
+
+    assert "3.0" == server.version
+    assert any(r.levelname == "WARNING" and "Could not get version info" in r.message for r in caplog.records)

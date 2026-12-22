@@ -328,7 +328,7 @@ class Server:
         old_version = self.version
         try:
             version = self.server_info.get().rest_api_version
-        except ServerInfoEndpointNotFoundError as e:
+        except (ServerInfoEndpointNotFoundError, EndpointUnavailableError) as e:
             logger.warning(
                 f"Could not get version info from server: {e.__class__}{e}. "
                 f"Servers older than REST API {minimum_supported_server_version} are not supported; "
