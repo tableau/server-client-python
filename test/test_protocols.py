@@ -195,7 +195,9 @@ class TestTaggableItem:
         class Tagged:
             id: str | None = None
             name: str | None = "x"
-            tags: set = set()
+
+            def __init__(self) -> None:
+                self.tags: set[str] = set()
 
         assert isinstance(Tagged(), TaggableItem)
 
@@ -247,7 +249,9 @@ class TestContentItem:
         class NoTimestamps:
             id: str | None = None
             name: str | None = "x"
-            tags: set = set()
+
+            def __init__(self) -> None:
+                self.tags: set[str] = set()
 
             @property
             def owner_id(self) -> str | None:
@@ -259,7 +263,10 @@ class TestContentItem:
         class Full:
             id: str | None = None
             name: str | None = "x"
-            tags: set = set()
+
+            def __init__(self) -> None:
+                self.tags: set[str] = set()
+
             created_at: datetime.datetime | None = None
             updated_at: datetime.datetime | None = None
 
@@ -273,6 +280,20 @@ class TestContentItem:
 # ---------------------------------------------------------------------------
 # Protocol hierarchy: ContentItem implies OwnedItem, TaggableItem, and TableauItem
 # ---------------------------------------------------------------------------
+
+
+class TestStaticProtocolCompatibility:
+    """mypy checks these calls: the concrete items must satisfy the Protocols statically, not just at runtime."""
+
+    def test_concrete_items_accepted_as_content_item(self) -> None:
+        def accepts(item: ContentItem) -> None:
+            pass
+
+        accepts(TSC.WorkbookItem(project_id="p1", name="wb"))
+        accepts(TSC.DatasourceItem(project_id="p1", name="ds"))
+        accepts(TSC.ViewItem())
+        accepts(TSC.FlowItem(project_id="p1", name="f"))
+        accepts(TSC.MetricItem())
 
 
 class TestProtocolHierarchy:

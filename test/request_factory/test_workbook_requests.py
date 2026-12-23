@@ -36,6 +36,18 @@ def test_generate_xml_omits_bridge_refresh_embedded_files_when_unset() -> None:
     assert b"bridgeRefreshEmbeddedFiles" not in request
 
 
+def test_generate_xml_revision_notes() -> None:
+    workbook_item = TSC.WorkbookItem("project_id", name="name", revision_notes="Q4 targets")
+    request = TSC_RF.RequestFactory.Workbook._generate_xml(workbook_item)
+    assert re.search(rb'<workbook[^>]*revisionNotes="Q4 targets"', request)
+
+
+def test_generate_xml_omits_revision_notes_when_unset() -> None:
+    workbook_item = TSC.WorkbookItem("project_id", name="name")
+    request = TSC_RF.RequestFactory.Workbook._generate_xml(workbook_item)
+    assert b"revisionNotes" not in request
+
+
 def test_generate_xml_invalid_connection() -> None:
     workbook_item: TSC.WorkbookItem = TSC.WorkbookItem("name", "project_id")
     conn = TSC.ConnectionItem()

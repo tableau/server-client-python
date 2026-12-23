@@ -627,7 +627,16 @@ class Datasources(QuerysetEndpoint[DatasourceItem], TaggingMixin[DatasourceItem]
         DatasourceItem | JobItem
              The datasource item or job item.
 
+        Raises
+        ------
+        EndpointUnavailableError
+            If datasource_item.revision_notes is set and the server REST API
+            version is lower than 3.30.
+
         """
+        if datasource_item.revision_notes is not None:
+            self.parent_srv.assert_at_least_version("3.30", "revision_notes")
+
         if isinstance(file, (os.PathLike, str)):
             if not os.path.isfile(file):
                 error = "File path does not lead to an existing file."
@@ -1073,7 +1082,7 @@ class Datasources(QuerysetEndpoint[DatasourceItem], TaggingMixin[DatasourceItem]
         if not include_extract:
             url += "?includeExtract=False"
 
-        return_path = self._download_content(url, filepath)
+        return_path = self._download_content(url, filepath, ("tdsx", "tds", "hyper"))
         logger.info(f"Downloaded datasource revision {revision_number} to {return_path} (ID: {datasource_id})")
         return return_path
 
@@ -1107,6 +1116,32 @@ class Datasources(QuerysetEndpoint[DatasourceItem], TaggingMixin[DatasourceItem]
 
         self.delete_request(url)
         logger.info(f"Deleted single datasource revision (ID: {datasource_id}) (Revision: {revision_number})")
+
+    @api(version="3.30")
+    def update_revision_metadata(self, datasource_item: DatasourceItem, revision_number: str, notes: str) -> None:
+        """
+        Replaces the notes of a data source revision. An empty string clears them.
+
+        REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#update_data_source_revision_notes
+
+        Raises
+        ------
+        MissingRequiredFieldError
+            If the data source item is missing an ID.
+
+        ValueError
+            If the revision number or notes are not defined.
+        """
+        if not datasource_item.id:
+            error = "Datasource item missing ID. Datasource must be retrieved from server first."
+            raise MissingRequiredFieldError(error)
+        if revision_number is None or notes is None:
+            raise ValueError("Revision number and notes are required.")
+        url = f"{self.baseurl}/{datasource_item.id}/revisions/{revision_number}/metadata"
+        self.patch_request(url, json.dumps({"notes": notes}), "application/json")
+        logger.info(
+            f"Updated revision metadata for datasource (ID: {datasource_item.id}) (Revision: {revision_number})"
+        )
 
     # a convenience method
     @api(version="2.8")
