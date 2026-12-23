@@ -1,5 +1,6 @@
 import copy
 import io
+import json
 import logging
 import os
 from pathlib import Path
@@ -1230,6 +1231,30 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
         revision = revisions[0]
         logger.info(f"Got revision metadata for workbook (ID: {workbook_item.id}) (Revision: {revision_number})")
         return revision
+
+    @api(version="3.30")
+    def update_revision_metadata(self, workbook_item: WorkbookItem, revision_number: str, notes: str) -> None:
+        """
+        Replaces the notes of a workbook revision. An empty string clears them.
+
+        REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#update_workbook_revision_notes
+
+        Raises
+        ------
+        MissingRequiredFieldError
+            If the workbook item is missing an ID.
+
+        ValueError
+            If the revision number or notes are not defined.
+        """
+        if not workbook_item.id:
+            error = "Workbook item missing ID. Workbook must be retrieved from server first."
+            raise MissingRequiredFieldError(error)
+        if revision_number is None or notes is None:
+            raise ValueError("Revision number and notes are required.")
+        url = f"{self.baseurl}/{workbook_item.id}/revisions/{revision_number}/metadata"
+        self.patch_request(url, json.dumps({"notes": notes}), "application/json")
+        logger.info(f"Updated revision metadata for workbook (ID: {workbook_item.id}) (Revision: {revision_number})")
 
     # a convenience method
     @api(version="2.8")
