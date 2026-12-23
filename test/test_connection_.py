@@ -31,6 +31,23 @@ def test_ignore_query_tag(conn_type: str) -> None:
     assert conn.query_tagging is None
 
 
+@pytest.mark.parametrize(
+    "attribute, expected",
+    [('queryTaggingEnabled="true"', True), ('queryTaggingEnabled="false"', False), ("", None)],
+)
+def test_query_tagging_from_response(attribute: str, expected: bool | None) -> None:
+    xml = f"""<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api">
+    <connections>
+        <connection id="abc-123" type="postgres" serverAddress="db.example.com"
+                    userName="user" embedPassword="false" {attribute}/>
+    </connections>
+</tsResponse>"""
+    connections = TSC.ConnectionItem.from_response(xml, NS)
+    assert len(connections) == 1
+    assert connections[0].query_tagging is expected
+
+
 def test_database_name_default_none() -> None:
     conn = TSC.ConnectionItem()
     assert conn.database_name is None

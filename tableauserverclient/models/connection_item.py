@@ -193,7 +193,7 @@ class ConnectionItem:
             connection_item.server_port = connection_xml.get("serverPort", connection_xml.get("port", None))
             connection_item.username = connection_xml.get("userName", connection_xml.get("username", None))
             connection_item._query_tagging = (
-                string_to_bool(s) if (s := connection_xml.get("queryTagging", None)) else None
+                string_to_bool(s) if (s := connection_xml.get("queryTaggingEnabled", None)) else None
             )
             connection_item._auth_type = connection_xml.get("authenticationType", None)
             connection_item._workgroup_auth_mode = connection_xml.get("workgroupAuthMode", None)
