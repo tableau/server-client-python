@@ -331,7 +331,7 @@ class ProjectItem:
             project_count = int(count_elem.get("projectCount", 0))
             workbook_count = int(count_elem.get("workbookCount", 0))
             view_count = int(count_elem.get("viewCount", 0))
-            datasource_count = int(count_elem.get("dataSourceCount", 0))
+            datasource_count = int(count_elem.get("datasourceCount", 0))
 
         return (
             id,
