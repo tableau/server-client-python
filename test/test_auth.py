@@ -26,11 +26,11 @@ def test_sign_in_switches_to_https_when_the_probe_redirects() -> None:
     response_xml = SIGN_IN_XML.read_text()
     with requests_mock.mock() as m:
         m.get(
-            "http://tableau.example/api/2.4/serverInfo",
+            "http://tableau.example/api/3.0/serverInfo",
             status_code=301,
-            headers={"Location": "https://tableau.example/api/2.4/serverInfo"},
+            headers={"Location": "https://tableau.example/api/3.0/serverInfo"},
         )
-        m.post("https://tableau.example/api/2.4/auth/signin", text=response_xml)
+        m.post("https://tableau.example/api/3.0/auth/signin", text=response_xml)
         server.auth.sign_in(TSC.TableauAuth("testuser", "password", site_id="Samples"))
 
     assert server.server_address == "https://tableau.example"
@@ -49,8 +49,8 @@ def test_sign_in_stays_on_http_when_the_server_accepts_it() -> None:
           </serverInfo>
         </tsResponse>"""
     with requests_mock.mock() as m:
-        m.get("http://plain.example/api/2.4/serverInfo", text=info_xml)
-        m.post("http://plain.example/api/2.4/auth/signin", text=response_xml)
+        m.get("http://plain.example/api/3.0/serverInfo", text=info_xml)
+        m.post("http://plain.example/api/3.0/auth/signin", text=response_xml)
         server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
 
     assert server.server_address == "http://plain.example"
@@ -68,9 +68,9 @@ def test_sign_in_switches_to_https_when_http_is_rejected() -> None:
           </serverInfo>
         </tsResponse>"""
     with requests_mock.mock() as m:
-        m.get("http://secure.example/api/2.4/serverInfo", status_code=405)
-        m.get("https://secure.example/api/2.4/serverInfo", text=info_xml)
-        m.post("https://secure.example/api/2.4/auth/signin", text=response_xml)
+        m.get("http://secure.example/api/3.0/serverInfo", status_code=405)
+        m.get("https://secure.example/api/3.0/serverInfo", text=info_xml)
+        m.post("https://secure.example/api/3.0/auth/signin", text=response_xml)
         server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
 
     assert server.server_address == "https://secure.example"
@@ -82,8 +82,8 @@ def test_sign_in_stays_on_http_when_the_probe_raises(caplog: pytest.LogCaptureFi
     server = TSC.Server("http://plain.example", False)
     response_xml = SIGN_IN_XML.read_text()
     with requests_mock.mock() as m:
-        m.get("http://plain.example/api/2.4/serverInfo", exc=requests.ConnectionError("down"))
-        m.post("http://plain.example/api/2.4/auth/signin", text=response_xml)
+        m.get("http://plain.example/api/3.0/serverInfo", exc=requests.ConnectionError("down"))
+        m.post("http://plain.example/api/3.0/auth/signin", text=response_xml)
         with caplog.at_level(logging.WARNING, logger="TSC"):
             server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
 
@@ -96,9 +96,9 @@ def test_sign_in_stays_on_http_when_https_is_unreachable(caplog: pytest.LogCaptu
     server = TSC.Server("http://secure.example", False)
     response_xml = SIGN_IN_XML.read_text()
     with requests_mock.mock() as m:
-        m.get("http://secure.example/api/2.4/serverInfo", status_code=405)
-        m.get("https://secure.example/api/2.4/serverInfo", exc=requests.ConnectionError("tls"))
-        m.post("http://secure.example/api/2.4/auth/signin", text=response_xml)
+        m.get("http://secure.example/api/3.0/serverInfo", status_code=405)
+        m.get("https://secure.example/api/3.0/serverInfo", exc=requests.ConnectionError("tls"))
+        m.post("http://secure.example/api/3.0/auth/signin", text=response_xml)
         with caplog.at_level(logging.WARNING, logger="TSC"):
             server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
 
@@ -113,11 +113,11 @@ def test_sign_in_stays_on_http_when_the_redirect_changes_host() -> None:
     response_xml = SIGN_IN_XML.read_text()
     with requests_mock.mock() as m:
         m.get(
-            "http://tableau.example/api/2.4/serverInfo",
+            "http://tableau.example/api/3.0/serverInfo",
             status_code=301,
-            headers={"Location": "https://other.example/api/2.4/serverInfo"},
+            headers={"Location": "https://other.example/api/3.0/serverInfo"},
         )
-        m.post("http://tableau.example/api/2.4/auth/signin", text=response_xml)
+        m.post("http://tableau.example/api/3.0/auth/signin", text=response_xml)
         server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
 
     assert server.server_address == "http://tableau.example"
@@ -129,11 +129,11 @@ def test_sign_in_stays_on_http_when_the_redirect_changes_port() -> None:
     response_xml = SIGN_IN_XML.read_text()
     with requests_mock.mock() as m:
         m.get(
-            "http://tableau.example:8080/api/2.4/serverInfo",
+            "http://tableau.example:8080/api/3.0/serverInfo",
             status_code=301,
-            headers={"Location": "https://tableau.example:8443/api/2.4/serverInfo"},
+            headers={"Location": "https://tableau.example:8443/api/3.0/serverInfo"},
         )
-        m.post("http://tableau.example:8080/api/2.4/auth/signin", text=response_xml)
+        m.post("http://tableau.example:8080/api/3.0/auth/signin", text=response_xml)
         server.auth.sign_in(TSC.TableauAuth("testuser", "password"))
 
     assert server.server_address == "http://tableau.example:8080"
@@ -157,7 +157,7 @@ def test_probe_uses_http_options() -> None:
     class _Response:
         is_redirect = True
         status_code = 301
-        headers = {"Location": "https://tableau.example/api/2.4/serverInfo"}
+        headers = {"Location": "https://tableau.example/api/3.0/serverInfo"}
 
     def fake_get(url, **kwargs):
         seen["url"] = url
@@ -167,7 +167,7 @@ def test_probe_uses_http_options() -> None:
     server.session.get = fake_get  # type: ignore[method-assign]
     server.auth._use_https_if_the_server_requires_it()
 
-    assert seen["url"] == "http://tableau.example/api/2.4/serverInfo"
+    assert seen["url"] == "http://tableau.example/api/3.0/serverInfo"
     kwargs = seen["kwargs"]
     assert kwargs["timeout"] == 7
     assert kwargs["verify"] is False

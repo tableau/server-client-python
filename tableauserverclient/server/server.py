@@ -7,7 +7,6 @@ import weakref
 
 from typing import NamedTuple, Optional
 
-from defusedxml.ElementTree import fromstring, ParseError
 from packaging.version import Version
 from tableauserverclient.server.endpoint import (
     Sites,
@@ -51,16 +50,8 @@ from tableauserverclient.server.exceptions import (
 )
 from tableauserverclient.server.endpoint.exceptions import NotSignedInError
 
-_PRODUCT_TO_REST_VERSION = {
-    "10.0": "2.3",
-    "9.3": "2.2",
-    "9.2": "2.1",
-    "9.1": "2.0",
-    "9.0": "2.0",
-}
-
-minimum_supported_server_version = "2.3"
-default_server_version = "2.4"  # first version that dropped the legacy auth endpoint
+minimum_supported_server_version = "3.0"
+default_server_version = "3.0"  # matches minimum_supported_server_version
 
 # The REST API has used the "http://tableau.com/api" XML namespace since Tableau
 # Server 8.3 (2015). Callers on older servers are unsupported.
@@ -333,29 +324,17 @@ class Server:
     def _site_url(self, value) -> None:
         self._auth_state = self._auth_state._replace(site_url=value)
 
-    def _get_legacy_version(self):
-        # the serverInfo call was introduced in 2.4, earlier than that we have this different call
-        response = self.session.get(self.server_address + "/auth?format=xml")
-        try:
-            info_xml = fromstring(response.content)
-        except ParseError as parseError:
-            logger.info(parseError)
-            logger.info("Could not read server version info. The server may not be running or configured.")
-            return self.version
-        prod_version = info_xml.find(".//product_version").text
-        version = _PRODUCT_TO_REST_VERSION.get(prod_version, minimum_supported_server_version)
-        return version
-
     def _determine_highest_version(self):
+        old_version = self.version
         try:
-            old_version = self.version
             version = self.server_info.get().rest_api_version
-        except ServerInfoEndpointNotFoundError as e:
-            logger.info(f"Could not get version info from server: {e.__class__}{e}")
-            version = self._get_legacy_version()
-        except EndpointUnavailableError as e:
-            logger.info(f"Could not get version info from server: {e.__class__}{e}")
-            version = self._get_legacy_version()
+        except (ServerInfoEndpointNotFoundError, EndpointUnavailableError) as e:
+            logger.warning(
+                f"Could not get version info from server: {e.__class__}{e}. "
+                f"Servers older than REST API {minimum_supported_server_version} are not supported; "
+                f"keeping version {old_version}."
+            )
+            version = None
         except Exception as e:
             logger.info(f"Could not get version info from server: {e.__class__}{e}")
             version = None
@@ -367,7 +346,7 @@ class Server:
 
     def use_highest_version(self):
         self.use_server_version()
-        logger.info("use use_server_version instead", DeprecationWarning)
+        logger.info("use use_server_version instead")
 
     @property
     def version(self) -> str:
@@ -379,7 +358,7 @@ class Server:
         self._version_is_explicit = True
 
     def check_at_least_version(self, target: str):
-        server_version = Version(self.version or "2.4")
+        server_version = Version(self.version or default_server_version)
         target_version = Version(target)
         return server_version >= target_version
 
