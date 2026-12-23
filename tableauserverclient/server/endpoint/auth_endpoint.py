@@ -256,6 +256,6 @@ class Auth(Endpoint):
         """
         Revokes all personal access tokens for all server admins on the server.
         """
-        url = f"{self.baseurl}/revokeAllServerAdminTokens"
-        self.post_request(url, "")
+        url = f"{self.baseurl}/serverAdminAccessTokens"
+        self.delete_request(url)
         logger.info("Revoked all tokens for all server admins")
