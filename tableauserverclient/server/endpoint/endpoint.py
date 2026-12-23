@@ -335,9 +335,15 @@ class Endpoint:
             parameters=parameters,
         )
 
-    def delete_request(self, url):
+    def delete_request(self, url, xml_request=None, content_type=None):
         # We don't return anything for a delete request
-        self._make_request(self.parent_srv.session.delete, url, auth_token=self.parent_srv.auth_token)
+        self._make_request(
+            self.parent_srv.session.delete,
+            url,
+            content=xml_request,
+            auth_token=self.parent_srv.auth_token,
+            content_type=content_type,
+        )
 
     def put_request(self, url, xml_request=None, content_type=XML_CONTENT_TYPE, parameters=None):
         return self._make_request(

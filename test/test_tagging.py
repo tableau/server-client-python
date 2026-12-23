@@ -213,7 +213,7 @@ def test_tags_batch_add(get_server) -> None:
     add_tags_xml = batch_add_tags_xml_response_factory(tags, content)
     with requests_mock.mock() as m:
         m.put(
-            f"{server.tags.baseurl}:batchCreate",
+            "http://test/api/3.28/sites/dad65087-b08b-4603-af4e-2887b8aafc67/tags:batchCreate",
             status_code=200,
             text=add_tags_xml,
         )
@@ -232,18 +232,19 @@ def test_tags_batch_add(get_server) -> None:
 
 def test_tags_batch_delete(get_server) -> None:
     server = get_server
-    content = [make_workbook(), make_view(), make_datasource(), make_table(), make_database()]
+    content: list[HasID] = [make_workbook(), make_view(), make_datasource(), make_table(), make_database()]
     tags = ["a", "b"]
-    add_tags_xml = batch_add_tags_xml_response_factory(tags, content)
+    url = "http://test/api/3.28/sites/dad65087-b08b-4603-af4e-2887b8aafc67/tags:BatchDelete"
     with requests_mock.mock() as m:
-        m.put(
-            f"{server.tags.baseurl}:batchDelete",
-            status_code=200,
-            text=add_tags_xml,
-        )
+        m.delete(url, status_code=204)
         tag_result = server.tags.batch_delete(tags, content)
 
     assert set(tag_result) == set(tags)
+    assert m.last_request.url == url
+    assert m.last_request.headers["Content-Type"] == "text/xml"
+    body = ET.fromstring(m.last_request.body)
+    assert {tag.get("label") for tag in body.iterfind("tagBatch/tags/tag")} == set(tags)
+    assert [item.get("id") for item in body.iterfind("tagBatch/contents/content")] == [item.id for item in content]
 
 
 def test_tag_with_spaces_is_quoted_in_request() -> None:
