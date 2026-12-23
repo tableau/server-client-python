@@ -1522,6 +1522,8 @@ def test_update_workbook_connections(server: TSC.Server) -> None:
         updated_ids = [conn.id for conn in connection_items]
 
         assert updated_ids == connection_luids
+        request = fromstring(m.last_request.body)
+        assert [luid.text for luid in request.findall("connectionLuids/connectionLuid")] == connection_luids
         assert "AD Service Principal" == connection_items[0].auth_type
 
 
@@ -1557,6 +1559,8 @@ def test_update_workbook_connections_without_auth_type(server: TSC.Server) -> No
         updated_ids = [conn.id for conn in connection_items]
 
         assert updated_ids == connection_luids
+        request = fromstring(m.last_request.body)
+        assert [luid.text for luid in request.findall("connectionLuids/connectionLuid")] == connection_luids
         # Verify that the auth type from the response is preserved (UsernamePassword)
         assert connection_items[0].auth_type == "UsernamePassword"
 

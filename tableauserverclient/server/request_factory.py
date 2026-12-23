@@ -295,9 +295,9 @@ class DatasourceRequest:
         workgroup_auth_mode: str | None = None,
         auth_federation_service_account: str | None = None,
     ):
-        conn_luids_elem = ET.SubElement(element, "connectionLUIDs")
+        conn_luids_elem = ET.SubElement(element, "connectionLuids")
         for luid in connection_luids:
-            ET.SubElement(conn_luids_elem, "connectionLUID").text = luid
+            ET.SubElement(conn_luids_elem, "connectionLuid").text = luid
 
         connection_elem = ET.SubElement(element, "connection")
         if authentication_type is not None:
@@ -1280,9 +1280,9 @@ class WorkbookRequest:
         workgroup_auth_mode: str | None = None,
         auth_federation_service_account: str | None = None,
     ):
-        conn_luids_elem = ET.SubElement(element, "connectionLUIDs")
+        conn_luids_elem = ET.SubElement(element, "connectionLuids")
         for luid in connection_luids:
-            ET.SubElement(conn_luids_elem, "connectionLUID").text = luid
+            ET.SubElement(conn_luids_elem, "connectionLuid").text = luid
 
         connection_elem = ET.SubElement(element, "connection")
         if authentication_type is not None:
