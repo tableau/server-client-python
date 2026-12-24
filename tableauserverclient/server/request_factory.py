@@ -6,7 +6,6 @@ from requests.packages.urllib3.fields import RequestField
 from requests.packages.urllib3.filepost import encode_multipart_formdata
 
 from tableauserverclient.models import *
-from tableauserverclient.models.mcp_site_settings_item import McpSiteSettingsItem
 
 if TYPE_CHECKING:
     from tableauserverclient.server import Server

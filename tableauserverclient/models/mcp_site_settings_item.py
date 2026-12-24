@@ -42,6 +42,8 @@ class McpSiteSettingsItem:
         return len(self._settings)
 
     def __repr__(self) -> str:
+        if self._keys_to_remove:
+            return f"McpSiteSettingsItem({self._settings!r}, keys_to_remove={sorted(self._keys_to_remove)!r})"
         return f"McpSiteSettingsItem({self._settings!r})"
 
     def keys(self) -> KeysView[str]:

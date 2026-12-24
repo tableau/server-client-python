@@ -42,8 +42,7 @@ class McpSiteSettings(Endpoint):
         Examples
         --------
         >>> settings = server.mcp_site_settings.get()
-        >>> print(settings['INCLUDE_TOOLS'])
-        'datasource'
+        >>> print(settings.get("INCLUDE_TOOLS", "No site override"))
         """
         logger.info("Querying MCP site settings")
         server_response = self.get_request(self.baseurl)

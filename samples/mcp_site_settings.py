@@ -5,6 +5,8 @@
 # integration at the site level. Settings are key-value pairs that can be
 # created (replacing all), retrieved, and updated (patching individual keys).
 #
+# By default this only reads settings. Use --apply on a test site to replace
+# all existing MCP overrides and leave the example settings in place.
 # Requires API version 3.29+ (Tableau Cloud June 2026 / Server 2026.2).
 ####
 
@@ -29,6 +31,11 @@ def main():
         help="desired logging level (set to error by default)",
     )
 
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Replace all existing MCP site overrides with example settings and update them. Use only on a test site.",
+    )
     args = parser.parse_args()
 
     # Set logging level based on user input, or error by default
@@ -39,7 +46,17 @@ def main():
     server = TSC.Server(args.server, use_server_version=True)
 
     with server.auth.sign_in(tableau_auth):
-        # Step 1: Create settings (replaces all existing settings)
+        print("\n--- Getting MCP site settings ---")
+        current = server.mcp_site_settings.get()
+        print(f"Current settings ({len(current)}):")
+        for key, value in current.items():
+            print(f"  {key} = {value}")
+
+        if not args.apply:
+            print("\nRead-only mode. Use --apply on a test site to replace all existing MCP overrides.")
+            return
+
+        print("\nWARNING: This will replace all existing MCP site overrides and leave the example settings in place.")
         print("\n--- Creating MCP site settings ---")
         settings = TSC.McpSiteSettingsItem()
         settings["INCLUDE_TOOLS"] = "datasource"
@@ -51,14 +68,7 @@ def main():
         for key, value in result.items():
             print(f"  {key} = {value}")
 
-        # Step 2: Get current settings
-        print("\n--- Getting MCP site settings ---")
-        current = server.mcp_site_settings.get()
-        print(f"Current settings ({len(current)}):")
-        for key, value in current.items():
-            print(f"  {key} = {value}")
-
-        # Step 3: Update settings (patch individual keys)
+        # Update individual keys.
         print("\n--- Updating MCP site settings ---")
         update = TSC.McpSiteSettingsItem()
         update["MAX_RESULT_LIMIT"] = "200"  # modify existing
@@ -69,7 +79,6 @@ def main():
         for key, value in result.items():
             print(f"  {key} = {value}")
 
-        # Step 4: Get final state
         print("\n--- Final MCP site settings ---")
         final = server.mcp_site_settings.get()
         print(f"Final settings ({len(final)}):")

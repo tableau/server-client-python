@@ -117,6 +117,11 @@ class TestMcpSiteSettingsModel:
         assert "McpSiteSettingsItem" in repr(settings)
         assert "'A'" in repr(settings)
 
+    def test_repr_shows_pending_removals(self):
+        settings = TSC.McpSiteSettingsItem()
+        settings.mark_for_removal("INCLUDE_TOOLS")
+        assert "keys_to_remove=['INCLUDE_TOOLS']" in repr(settings)
+
     def test_from_response_missing_mcp_site_settings_raises(self, server: TSC.Server):
         response = b'<tsResponse xmlns="http://tableau.com/api"/>'
         with pytest.raises(ValueError, match="Missing mcpSiteSettings"):
@@ -212,6 +217,35 @@ class TestMcpSiteSettingsEndpoint:
         assert keys_with_values[0].findtext("value") == "200"
         assert len(keys_without_values) == 1
         assert keys_without_values[0].findtext("key") == "INCLUDE_TOOLS"
+
+    def test_update_removal_only(self, server: TSC.Server) -> None:
+        settings = TSC.McpSiteSettingsItem()
+        settings.mark_for_removal("INCLUDE_TOOLS")
+
+        with requests_mock.mock() as m:
+            m.put(server.mcp_site_settings.baseurl, text=MCP_SETTINGS_GET_EMPTY.read_text())
+            result = server.mcp_site_settings.update(settings)
+
+        (entry,) = ET.fromstring(m.last_request.body).findall("./mcpSiteSettings/settings")
+        assert entry.findtext("key") == "INCLUDE_TOOLS"
+        assert entry.find("value") is None
+        assert len(result) == 0
+
+    def test_update_empty_string_preserves_override(self, server: TSC.Server) -> None:
+        settings = TSC.McpSiteSettingsItem({"MAX_RESULT_LIMIT": ""})
+        response = (
+            '<tsResponse xmlns="http://tableau.com/api"><mcpSiteSettings>'
+            "<settings><key>MAX_RESULT_LIMIT</key><value /></settings>"
+            "</mcpSiteSettings></tsResponse>"
+        )
+        with requests_mock.mock() as m:
+            m.put(server.mcp_site_settings.baseurl, text=response)
+            result = server.mcp_site_settings.update(settings)
+
+        (entry,) = ET.fromstring(m.last_request.body).findall("./mcpSiteSettings/settings")
+        assert entry.findtext("key") == "MAX_RESULT_LIMIT"
+        assert entry.findtext("value") == ""
+        assert result["MAX_RESULT_LIMIT"] == ""
 
     def test_update_empty_raises(self, server: TSC.Server) -> None:
         settings = TSC.McpSiteSettingsItem()
