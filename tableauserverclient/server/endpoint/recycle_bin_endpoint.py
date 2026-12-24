@@ -45,12 +45,12 @@ class RecycleBin(Endpoint):
 
     def _item_url(self, content_type: str | None, item: "RecycleBinItem | str") -> str:
         if isinstance(item, RecycleBinItem):
-            if not item.id:
-                raise ValueError("The recycle bin item must have an id.")
             content_type = content_type or item.content_type
             item_id = item.id
         else:
             item_id = item
+        if not item_id:
+            raise ValueError("A recycle bin item id is required.")
         if not content_type:
             raise ValueError("content_type is required when the item is given as an id.")
         return f"{self.baseurl}/{self._content_type_segment(content_type)}/{item_id}"
@@ -104,10 +104,8 @@ class RecycleBin(Endpoint):
         -------
         RecycleBinItem
         """
-        if not content_id:
-            raise ValueError("content_id is required.")
-        logger.info(f"Querying the recycle bin for {content_type} (ID: {content_id})")
         url = self._item_url(content_type, content_id)
+        logger.info(f"Querying the recycle bin for {content_type} (ID: {content_id})")
         server_response = self.get_request(url)
         return RecycleBinItem.from_response(server_response.content, self.parent_srv.namespace)[0]
 

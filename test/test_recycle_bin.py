@@ -92,9 +92,10 @@ def test_get_by_id(server: TSC.Server) -> None:
     assert item.name == "Sales Dashboard"
 
 
-def test_get_by_id_requires_id(server: TSC.Server) -> None:
+@pytest.mark.parametrize("content_id", ["", None])
+def test_get_by_id_requires_id(server: TSC.Server, content_id: str | None) -> None:
     with pytest.raises(ValueError):
-        server.recycle_bin.get_by_id("workbooks", "")
+        server.recycle_bin.get_by_id("workbooks", content_id)  # type: ignore[arg-type]
 
 
 def test_restore_by_id(server: TSC.Server) -> None:
@@ -119,6 +120,12 @@ def test_restore_item_uses_its_content_type_and_project_item(server: TSC.Server)
 def test_restore_requires_content_type_for_id(server: TSC.Server) -> None:
     with pytest.raises(ValueError):
         server.recycle_bin.restore(ITEM_ID, PROJECT_ID)
+
+
+@pytest.mark.parametrize("item", ["", None, TSC.RecycleBinItem(content_type="workbook")])
+def test_restore_requires_id(server: TSC.Server, item: TSC.RecycleBinItem | str | None) -> None:
+    with pytest.raises(ValueError):
+        server.recycle_bin.restore(item, PROJECT_ID, content_type="workbooks")  # type: ignore[arg-type]
 
 
 def test_restore_requires_project(server: TSC.Server) -> None:
@@ -146,6 +153,12 @@ def test_delete_item(server: TSC.Server) -> None:
 def test_delete_requires_content_type_for_id(server: TSC.Server) -> None:
     with pytest.raises(ValueError):
         server.recycle_bin.delete(ITEM_ID)
+
+
+@pytest.mark.parametrize("item", ["", None, TSC.RecycleBinItem(content_type="workbook")])
+def test_delete_requires_id(server: TSC.Server, item: TSC.RecycleBinItem | str | None) -> None:
+    with pytest.raises(ValueError):
+        server.recycle_bin.delete(item, content_type="workbooks")  # type: ignore[arg-type]
 
 
 def test_empty(server: TSC.Server) -> None:
