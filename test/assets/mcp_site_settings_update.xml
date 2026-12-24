@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://tableau.com/api http://tableau.com/api/ts-api-3.29.xsd">
+  <mcpSiteSettings>
+    <settings>
+      <key>MAX_RESULT_LIMIT</key>
+      <value>200</value>
+    </settings>
+    <settings>
+      <key>DISABLE_METADATA_API_REQUESTS</key>
+      <value>true</value>
+    </settings>
+  </mcpSiteSettings>
+</tsResponse>
