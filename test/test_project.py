@@ -501,6 +501,10 @@ def test_get_all_fields(server: TSC.Server) -> None:
     assert project.content_permissions == "ManagedByOwner"
     assert project.parent_id is None
     assert project.writeable is True
+    assert project.project_count == 0
+    assert project.workbook_count == 2
+    assert project.view_count == 17
+    assert project.datasource_count == 1
 
 
 # --- get_by_path tests ---
