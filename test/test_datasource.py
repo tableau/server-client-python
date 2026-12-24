@@ -16,7 +16,6 @@ from tableauserverclient.datetime_helpers import format_datetime, parse_datetime
 from tableauserverclient.server.endpoint.exceptions import InternalServerError
 from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.endpoint.fileuploads_endpoint import Fileuploads
-from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.request_factory import RequestFactory
 
 TEST_ASSET_DIR = Path(__file__).parent / "assets"
@@ -1127,6 +1126,30 @@ def test_get_revision_metadata(server) -> None:
     assert "test" == revision.resource_name
 
 
+def test_get_revision_metadata_minimal_response(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    response = (
+        '<tsResponse xmlns="http://tableau.com/api"><revisions>'
+        '<revision revisionNumber="3" notes="Added the region column">'
+        '<publisher id="5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" name="Cassie"/>'
+        "</revision></revisions></tsResponse>"
+    )
+
+    with requests_mock.mock() as m:
+        m.get(f"{server.datasources.baseurl}/{datasource.id}/revisions/3/metadata", text=response)
+        revision = server.datasources.get_revision_metadata(datasource, "3")
+
+    assert "3" == revision.revision_number
+    assert "Added the region column" == revision.notes
+    assert "Cassie" == revision.user_name
+    assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revision.user_id
+    assert revision.created_at is None
+    assert revision.current is False
+    assert revision.deleted is False
+
+
 def test_get_revision_metadata_before_3_30(server) -> None:
     server.version = "3.29"
     datasource = TSC.DatasourceItem("project", "test")
@@ -1144,6 +1167,17 @@ def test_get_revision_metadata_missing_id(server) -> None:
 
     with pytest.raises(TSC.MissingRequiredFieldError):
         server.datasources.get_revision_metadata(datasource, "3")
+
+
+def test_get_revision_metadata_missing_revision_number(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        with pytest.raises(ValueError, match="Revision number undefined"):
+            server.datasources.get_revision_metadata(datasource, None)
+        assert not m.called
 
 
 def test_get_revision_metadata_empty_response(server) -> None:
