@@ -1728,15 +1728,17 @@ class OIDCRequest:
         if oidc_item.jwks_uri is None:
             raise ValueError(f"OIDC Item missing jwks_uri: {oidc_item}")
 
-        oidc_element.attrib["name"] = oidc_item.idp_configuration_name
+        oidc_element.attrib["idpConfigurationName"] = oidc_item.idp_configuration_name
         oidc_element.attrib["clientId"] = oidc_item.client_id
         oidc_element.attrib["clientSecret"] = oidc_item.client_secret
         oidc_element.attrib["authorizationEndpoint"] = oidc_item.authorization_endpoint
         oidc_element.attrib["tokenEndpoint"] = oidc_item.token_endpoint
-        oidc_element.attrib["userInfoEndpoint"] = oidc_item.userinfo_endpoint
+        oidc_element.attrib["userinfoEndpoint"] = oidc_item.userinfo_endpoint
         oidc_element.attrib["enabled"] = str(oidc_item.enabled).lower()
         oidc_element.attrib["jwksUri"] = oidc_item.jwks_uri
 
+        if oidc_item.end_session_endpoint is not None:
+            oidc_element.attrib["endSessionEndpoint"] = oidc_item.end_session_endpoint
         if oidc_item.allow_embedded_authentication is not None:
             oidc_element.attrib["allowEmbeddedAuthentication"] = str(oidc_item.allow_embedded_authentication).lower()
         if oidc_item.custom_scope is not None:
@@ -1785,15 +1787,19 @@ class OIDCRequest:
         if oidc_item.jwks_uri is None:
             raise ValueError(f"OIDC Item missing jwks_uri: {oidc_item}")
 
-        oidc_element.attrib["name"] = oidc_item.idp_configuration_name
+        if oidc_item.idp_configuration_id is not None:
+            oidc_element.attrib["idpConfigurationId"] = oidc_item.idp_configuration_id
+        oidc_element.attrib["idpConfigurationName"] = oidc_item.idp_configuration_name
         oidc_element.attrib["clientId"] = oidc_item.client_id
         oidc_element.attrib["clientSecret"] = oidc_item.client_secret
         oidc_element.attrib["authorizationEndpoint"] = oidc_item.authorization_endpoint
         oidc_element.attrib["tokenEndpoint"] = oidc_item.token_endpoint
-        oidc_element.attrib["userInfoEndpoint"] = oidc_item.userinfo_endpoint
+        oidc_element.attrib["userinfoEndpoint"] = oidc_item.userinfo_endpoint
         oidc_element.attrib["enabled"] = str(oidc_item.enabled).lower()
         oidc_element.attrib["jwksUri"] = oidc_item.jwks_uri
 
+        if oidc_item.end_session_endpoint is not None:
+            oidc_element.attrib["endSessionEndpoint"] = oidc_item.end_session_endpoint
         if oidc_item.allow_embedded_authentication is not None:
             oidc_element.attrib["allowEmbeddedAuthentication"] = str(oidc_item.allow_embedded_authentication).lower()
         if oidc_item.custom_scope is not None:
