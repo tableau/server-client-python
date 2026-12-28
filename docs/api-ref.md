@@ -5849,6 +5849,69 @@ for job in failed_jobs:
 
 ---
 
+## MCP Site Settings
+
+Use `server.mcp_site_settings` to manage Model Context Protocol (MCP) overrides for the site you're signed in to. Any signed-in user can read the settings. Only site and server administrators can change them.
+
+These methods require **REST API version 3.29 or later**. Each returns a `McpSiteSettingsItem` with the site's complete set of overrides after the request.
+
+### McpSiteSettingsItem class
+
+`TSC.McpSiteSettingsItem(settings=None)` accepts an optional dictionary. Use strings for both keys and values, including numbers and booleans such as `"100"` and `"false"`.
+
+Use `settings[key]` to read or assign a value, `settings.get(key, default)` to supply a fallback, and `settings.items()` to iterate over the overrides.
+
+### MCP site settings methods
+
+#### mcp_site_settings.get
+
+`server.mcp_site_settings.get()`
+
+Returns the current overrides. If the site has no overrides, the item is empty.
+
+```python
+settings = server.mcp_site_settings.get()
+print(settings.get("MAX_RESULT_LIMIT", "No site override"))
+```
+
+#### mcp_site_settings.update
+
+`server.mcp_site_settings.update(settings_item)`
+
+Pass a new `McpSiteSettingsItem` containing only the changes you want to make. This example sets the result limit and removes the override for `INCLUDE_TOOLS`. All other overrides stay in place.
+
+```python
+changes = TSC.McpSiteSettingsItem()
+changes["MAX_RESULT_LIMIT"] = "200"
+changes.mark_for_removal("INCLUDE_TOOLS")
+updated = server.mcp_site_settings.update(changes)
+```
+
+Use `mark_for_removal(key)` even if the key isn't in the local item. If the key is present, you can also use `del changes[key]`. The `keys_to_remove` property lists pending removals. Assigning a value to a marked key cancels its removal.
+
+`update()` raises `ValueError` if the item has neither values nor keys marked for removal.
+
+#### mcp_site_settings.create
+
+`server.mcp_site_settings.create(settings_item)`
+
+**This replaces all site overrides.** Any key you omit loses its override. Use [update()](#mcp_site_settingsupdate) to preserve other settings.
+
+Pass a `McpSiteSettingsItem` with the full set of overrides to keep. An empty item raises `ValueError`.
+
+```python
+settings = TSC.McpSiteSettingsItem({
+    "INCLUDE_TOOLS": "datasource",
+    "MAX_RESULT_LIMIT": "100",
+})
+saved = server.mcp_site_settings.create(settings)
+```
+
+<br>
+<br>
+
+---
+
 ## Metadata
 
 Using the `metadata` endpoint, one can use GraphQL to query metadata on, e.g., workbooks, datasources, the fields contained within them, and the relationships between them.

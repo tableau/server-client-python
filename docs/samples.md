@@ -65,6 +65,7 @@ The following list describes the samples available in the repository:
 * `list_jobs.py` Lists background jobs on a site and can wait for a specific job to finish.
 * `login.py` Demonstrates logging in to the server with either username/password or personal access token.
 * `manage_subscriptions.py` Lists, creates, and deletes subscriptions.
+* `mcp_site_settings.py` Reads and exercises [MCP site settings]({{ site.baseurl }}/docs/api-ref#mcp-site-settings).
 * `metadata_paginated_query.py` Uses the metadata API to query published data sources, paging through the results.
 * `metadata_query.py` Uses the metadata API to query information on a published data source.
 * `move_workbook_projects.py` Moves a workbook from one project to another.
