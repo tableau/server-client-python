@@ -496,28 +496,23 @@ class Server:
         Parameters
         ----------
         allow_weak_dh : bool, optional
-            If True, build a context at OpenSSL security level 1 so connections succeed
-            against servers whose Diffie-Hellman key is shorter than OpenSSL 3's default
-            (2048 bits). This also lowers the minimum strength required of other algorithms.
+            If True, allows connections to servers with DH keys that are considered too small by modern Python versions.
             WARNING: This reduces security and should only be used as a temporary workaround.
 
         Notes
         -----
-        This builds its context with ``ssl.create_default_context()`` and only changes the
-        OpenSSL security level. TLS version and key exchange group negotiation stay at their
-        defaults. If you supply your own ``ssl.SSLContext`` instead, do not cap the TLS version
-        or override the key exchange groups, or connections to services that require TLS 1.3
-        with ML-KEM will fail.
+        This builds its context with ``ssl.create_default_context()``, so TLS version and key exchange
+        group negotiation are left at their defaults. If you supply your own ``ssl.SSLContext`` instead,
+        do not cap the TLS version or override the key exchange groups, or connections to services that
+        require TLS 1.3 with ML-KEM will fail.
         """
         if allow_weak_dh:
             logger.warning(
                 "WARNING: Allowing weak Diffie-Hellman keys. This reduces security and should only be used temporarily."
             )
             self._ssl_context = ssl.create_default_context()
-            # OpenSSL 3's default security level rejects DH keys under 2048 bits
-            # (ssl.SSLError: DH_KEY_TOO_SMALL on older Tableau Server). Level 1
-            # allows 1024-bit DH. It does not change the TLS version or groups.
-            self._ssl_context.set_ciphers("DEFAULT@SECLEVEL=1")
+            # Allow weak DH keys by setting minimum key size to 512 bits (default is 1024 in Python 3.12+)
+            self._ssl_context.set_dh_parameters(min_key_bits=512)
             self.add_http_options({"verify": self._ssl_context})
         else:
             self._ssl_context = None
