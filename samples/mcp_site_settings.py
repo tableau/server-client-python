@@ -58,7 +58,9 @@ def main():
             print(f"  {key} = {value}")
 
         if not args.apply and not args.reset:
-            print("\nRead-only mode. Use --apply on a test site to replace all existing MCP overrides. Use --reset to erase all existing MCP overrides.")
+            print(
+                "\nRead-only mode. Use --apply on a test site to replace all existing MCP overrides. Use --reset to erase all existing MCP overrides."
+            )
             return
 
         if args.reset:
