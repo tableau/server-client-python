@@ -1,4 +1,5 @@
 import logging
+import ssl
 from unittest.mock import MagicMock
 
 import pytest
@@ -33,8 +34,27 @@ def test_weak_dh_config(server, monkeypatch):
     server.configure_ssl(allow_weak_dh=True)
 
     mock_create_context.assert_called_once()
-    mock_context.set_dh_parameters.assert_called_once_with(min_key_bits=512)
+    mock_context.set_ciphers.assert_called_once_with("DEFAULT@SECLEVEL=1")
     assert server.http_options["verify"] == mock_context
+
+
+def test_weak_dh_config_real_context(server, monkeypatch):
+    """The weak-DH path must succeed against a real SSLContext, not only a mock."""
+    calls = []
+    real_set_ciphers = ssl.SSLContext.set_ciphers
+
+    def record_set_ciphers(self, cipher_string):
+        calls.append(cipher_string)
+        return real_set_ciphers(self, cipher_string)
+
+    monkeypatch.setattr(ssl.SSLContext, "set_ciphers", record_set_ciphers)
+
+    server.configure_ssl(allow_weak_dh=True)
+
+    context = server.http_options["verify"]
+    assert ["DEFAULT@SECLEVEL=1"] == calls
+    assert isinstance(context, ssl.SSLContext)
+    assert context.get_ciphers()
 
 
 def test_disable_weak_dh_config(server, monkeypatch):
