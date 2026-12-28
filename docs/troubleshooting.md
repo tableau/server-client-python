@@ -26,6 +26,39 @@ This type of response can be caused by several different problems communicating 
 
 If the problem still persists, you can post an Issue with details to see if others can help. It might also be helpful to capture the REST API requests and responses as described next.
 
+## TLS 1.3 and post-quantum (ML-KEM) requirements
+
+Tableau services are moving to post-quantum TLS, which requires TLS 1.3 and the ML-KEM key exchange. Tableau Cloud only supports TLS 1.3 and later, and will soon require ML-KEM. Tableau Server customers are also strongly encouraged to implement TLS 1.3+ with ML-KEM. The TSC library does not implement TLS itself. It relies on the Python Requests and urllib3 libraries and Python's built-in `ssl` module, so whether a connection succeeds depends on the OpenSSL version your Python is linked against. To connect to a service that requires ML-KEM, your Python must be built against **OpenSSL 3.5 or later**. The TSC library does not set a TLS version, cipher or key exchange group, so no TSC code changes are needed.
+
+Python builds linked to older versions of OpenSSL, or to LibreSSL, cannot negotiate ML-KEM. One common example is the Python that ships with macOS, which uses LibreSSL. When connecting to a service that requires ML-KEM, these builds may fail with one of these symptoms:
+
+* `ssl.SSLError` or `requests.exceptions.SSLError` during sign in
+* Messages that mention a handshake failure, such as `SSLV3_ALERT_HANDSHAKE_FAILURE`
+* Messages that mention a protocol version alert, such as `TLSV1_ALERT_PROTOCOL_VERSION`
+
+### Check your Python's TLS support
+
+Run the following to see which SSL library your Python is using and whether it supports TLS 1.3:
+
+```py
+import ssl
+
+print(ssl.OPENSSL_VERSION)   # for example: OpenSSL 3.5.1 1 Jul 2025
+print(ssl.HAS_TLSv1_3)       # should be True
+```
+
+If `ssl.OPENSSL_VERSION` reports LibreSSL or an OpenSSL version earlier than 3.5, or `ssl.HAS_TLSv1_3` is `False`, your Python cannot connect to services that require ML-KEM.
+
+### Fix: use a Python built against OpenSSL 3.5 or later
+
+Install a Python build that links to OpenSSL 3.5 or later, then re-run the check above to confirm. For example, use a current python.org installer, a recent Homebrew or other package manager build, or a recent official Python container image. Create a new virtual environment with that Python and reinstall the TSC library into it.
+
+### Avoid custom SSL settings that limit TLS
+
+If your code passes a custom `ssl.SSLContext` (for example through `Server.add_http_options({'verify': ssl_context})`), do not use settings that cap the TLS version or override the key exchange groups, such as setting `maximum_version` to TLS 1.2 or calling `set_groups()` with a list that leaves out `X25519MLKEM768`. These prevent the connection from using TLS 1.3 with ML-KEM. Unless you have a specific reason, leave these settings at their defaults.
+
+Note that older Python or OpenSSL versions cannot be worked around with TSC options. If your environment uses a corporate proxy or TLS-inspecting device, contact your network administrator if connections still fail on a supported Python, since the larger ML-KEM handshake may not be handled correctly by some devices.
+
 ## Logging REST API communication with Tableau Server
 
 There may be cases where it's helpful to inspect the REST API calls the TSC library is making and the responses coming back from Tableau Server. Some examples might be:

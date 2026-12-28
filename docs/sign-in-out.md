@@ -156,6 +156,8 @@ The TSC library uses the Python Requests library under the hood, so you can lear
 
 You can also set `verify` to `False` to disable the SSL certificate verification step, but this is only useful for development and _should not be used for real production work_.
 
+If sign in fails with an `SSLError` or a TLS handshake error even though your certificates are correct, the cause may be the TLS support in your Python installation rather than a certificate problem. Tableau Cloud only supports TLS 1.3 and later and will soon require post-quantum (ML-KEM) key exchange, which needs Python built against OpenSSL 3.5 or later. See [TLS 1.3 and post-quantum (ML-KEM) requirements](troubleshooting#tls-13-and-post-quantum-ml-kem-requirements) for how to check your Python and what to do.
+
 ### 405000 Method Not Allowed Response
 
 In some cases, you may find that sign in fails with a 405 message:
