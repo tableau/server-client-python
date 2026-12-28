@@ -68,15 +68,50 @@ NAMESPACE = "http://tableau.com/api"
 _NAMESPACE_MAP = {"t": NAMESPACE}
 
 
+def _origin_context_for_weak_dh() -> ssl.SSLContext:
+    """Client context at security level 1, with no CA certificates loaded.
+
+    ``check_hostname`` is off so urllib3 can set ``CERT_NONE`` when the caller
+    passes ``verify=False``. With verification left on, urllib3 checks the
+    hostname itself. Trust roots are left empty: urllib3 adds only the CA
+    bundle selected by ``verify``, instead of appending it to the system store.
+    """
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    # Match create_default_context()'s chain-building flags. The constructor
+    # does not set them, and skipping them would accept chains the default
+    # context rejects.
+    partial_chain = getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+    strict = getattr(ssl, "VERIFY_X509_STRICT", 0)
+    if partial_chain or strict:
+        context.verify_flags |= partial_chain | strict
+    context.set_ciphers("DEFAULT@SECLEVEL=1")
+    return context
+
+
+def _proxy_context_for_weak_dh() -> ssl.SSLContext:
+    """Default client context at security level 1, for the TLS hop to an HTTPS proxy.
+
+    urllib3 does not load CA certificates into a caller-supplied proxy context,
+    so this one keeps the system trust store from ``create_default_context()``.
+    """
+    context = ssl.create_default_context()
+    context.set_ciphers("DEFAULT@SECLEVEL=1")
+    return context
+
+
 class _SSLContextAdapter(requests.adapters.HTTPAdapter):
-    """Use a caller-supplied SSL context for HTTPS requests and HTTPS proxies.
+    """Use caller-supplied SSL contexts for HTTPS requests and HTTPS proxies.
 
     ``requests`` accepts only a boolean or a CA-bundle path as ``verify``. The
-    context has to be installed on the connection pool instead.
+    contexts have to be installed on the connection pool instead. The origin
+    and the proxy each get their own context so a custom CA bundle or
+    ``verify=False`` on the origin does not change how the proxy is trusted.
     """
 
-    def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
+    def __init__(self, ssl_context: ssl.SSLContext, proxy_ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
         self.ssl_context = ssl_context
+        self.proxy_ssl_context = proxy_ssl_context
         super().__init__(**kwargs)
 
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -84,10 +119,8 @@ class _SSLContextAdapter(requests.adapters.HTTPAdapter):
         super().init_poolmanager(connections, maxsize, block, **pool_kwargs)
 
     def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
-        # ssl_context covers the origin. proxy_ssl_context covers the TLS hop
-        # to an HTTPS proxy, which otherwise keeps the default security level.
         proxy_kwargs["ssl_context"] = self.ssl_context
-        proxy_kwargs["proxy_ssl_context"] = self.ssl_context
+        proxy_kwargs["proxy_ssl_context"] = self.proxy_ssl_context
         return super().proxy_manager_for(proxy, **proxy_kwargs)
 
 
@@ -209,6 +242,7 @@ class Server:
     def __init__(self, server_address, use_server_version=False, http_options=None, session_factory=None):
         self._auth_state = _AuthState()
         self._ssl_context = None
+        self._proxy_ssl_context = None
 
         # TODO: this needs to change to default to https, but without breaking existing code
         if not server_address.startswith("http://") and not server_address.startswith("https://"):
@@ -528,29 +562,33 @@ class Server:
 
         Notes
         -----
-        This builds its context with ``ssl.create_default_context()`` and only changes the
-        OpenSSL security level. TLS version and key exchange group negotiation stay at their
-        defaults. The context is installed on each session's HTTPS adapter, including proxy
-        connections. Certificate checking still follows the ``verify`` HTTP option, which
-        remains a boolean or a CA-bundle path. If you supply your own ``ssl.SSLContext``
-        instead, do not cap the TLS version or override the key exchange groups, or
-        connections to services that require TLS 1.3 with ML-KEM will fail.
+        The origin context uses the same TLS version and key-exchange defaults as
+        ``ssl.SSLContext(PROTOCOL_TLS_CLIENT)`` and only lowers the OpenSSL security
+        level. It starts with no CA certificates, so ``verify`` still decides the trust
+        store: ``True`` uses the default bundle, a path uses that bundle alone, and
+        ``False`` turns verification off. A separate context, with the system trust
+        store, is used for the TLS connection to an HTTPS proxy. If you supply your
+        own ``ssl.SSLContext`` instead, do not cap the TLS version or override the key
+        exchange groups, or connections to services that require TLS 1.3 with ML-KEM
+        will fail.
         """
         if allow_weak_dh:
             logger.warning(
                 "WARNING: Allowing weak Diffie-Hellman keys. This reduces security and should only be used temporarily."
             )
-            context = ssl.create_default_context()
             # OpenSSL 3's default security level rejects DH keys under 2048 bits
             # (ssl.SSLError: DH_KEY_TOO_SMALL on older Tableau Server). Level 1
             # allows 1024-bit DH. It does not change the TLS version or groups.
-            context.set_ciphers("DEFAULT@SECLEVEL=1")
+            context = _origin_context_for_weak_dh()
+            proxy_context = _proxy_context_for_weak_dh()
         else:
             context = None
-        # Hold the session lock while publishing the context so a session created
-        # concurrently is mounted with the same context it observes.
+            proxy_context = None
+        # Hold the session lock while publishing the contexts so a session created
+        # concurrently is mounted with the same contexts it observes.
         with self._session_lock:
             self._ssl_context = context
+            self._proxy_ssl_context = proxy_context
             for session in list(self._all_sessions):
                 self._install_ssl_adapter(session)
 
@@ -562,8 +600,8 @@ class Server:
         HTTPS adapter until weak DH is enabled.
         """
         https_prefix = "https://"
-        if self._ssl_context is not None:
-            session.mount(https_prefix, _SSLContextAdapter(self._ssl_context))
+        if self._ssl_context is not None and self._proxy_ssl_context is not None:
+            session.mount(https_prefix, _SSLContextAdapter(self._ssl_context, self._proxy_ssl_context))
             return
         if isinstance(session.get_adapter(https_prefix), _SSLContextAdapter):
             session.mount(https_prefix, requests.adapters.HTTPAdapter())
