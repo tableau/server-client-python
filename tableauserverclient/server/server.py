@@ -5,7 +5,7 @@ import threading
 import ssl
 import weakref
 
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 from defusedxml.ElementTree import fromstring, ParseError
 from packaging.version import Version
@@ -66,6 +66,29 @@ default_server_version = "2.4"  # first version that dropped the legacy auth end
 # Server 8.3 (2015). Callers on older servers are unsupported.
 NAMESPACE = "http://tableau.com/api"
 _NAMESPACE_MAP = {"t": NAMESPACE}
+
+
+class _SSLContextAdapter(requests.adapters.HTTPAdapter):
+    """Use a caller-supplied SSL context for HTTPS requests and HTTPS proxies.
+
+    ``requests`` accepts only a boolean or a CA-bundle path as ``verify``. The
+    context has to be installed on the connection pool instead.
+    """
+
+    def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
+        self.ssl_context = ssl_context
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
+        pool_kwargs["ssl_context"] = self.ssl_context
+        super().init_poolmanager(connections, maxsize, block, **pool_kwargs)
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+        # ssl_context covers the origin. proxy_ssl_context covers the TLS hop
+        # to an HTTPS proxy, which otherwise keeps the default security level.
+        proxy_kwargs["ssl_context"] = self.ssl_context
+        proxy_kwargs["proxy_ssl_context"] = self.ssl_context
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
 
 
 class _AuthState(NamedTuple):
@@ -462,6 +485,7 @@ class Server:
             session = self._session_factory()
             with self._session_lock:
                 self._all_sessions.add(session)
+                self._install_ssl_adapter(session)
             local.session = session
             # `epoch` was read before the factory ran: if a sign out happened
             # in between, local.epoch is already stale and the session will be
@@ -484,6 +508,7 @@ class Server:
         local = self._thread_sessions
         with self._session_lock:
             self._all_sessions.add(value)
+            self._install_ssl_adapter(value)
         local.session = value
         local.epoch = self._session_epoch
 
@@ -505,25 +530,43 @@ class Server:
         -----
         This builds its context with ``ssl.create_default_context()`` and only changes the
         OpenSSL security level. TLS version and key exchange group negotiation stay at their
-        defaults. If you supply your own ``ssl.SSLContext`` instead, do not cap the TLS version
-        or override the key exchange groups, or connections to services that require TLS 1.3
-        with ML-KEM will fail.
+        defaults. The context is installed on each session's HTTPS adapter, including proxy
+        connections. Certificate checking still follows the ``verify`` HTTP option, which
+        remains a boolean or a CA-bundle path. If you supply your own ``ssl.SSLContext``
+        instead, do not cap the TLS version or override the key exchange groups, or
+        connections to services that require TLS 1.3 with ML-KEM will fail.
         """
         if allow_weak_dh:
             logger.warning(
                 "WARNING: Allowing weak Diffie-Hellman keys. This reduces security and should only be used temporarily."
             )
-            self._ssl_context = ssl.create_default_context()
+            context = ssl.create_default_context()
             # OpenSSL 3's default security level rejects DH keys under 2048 bits
             # (ssl.SSLError: DH_KEY_TOO_SMALL on older Tableau Server). Level 1
             # allows 1024-bit DH. It does not change the TLS version or groups.
-            self._ssl_context.set_ciphers("DEFAULT@SECLEVEL=1")
-            self.add_http_options({"verify": self._ssl_context})
+            context.set_ciphers("DEFAULT@SECLEVEL=1")
         else:
-            self._ssl_context = None
-            # Remove any custom SSL context if we're reverting to default settings
-            if "verify" in self._http_options:
-                del self._http_options["verify"]
+            context = None
+        # Hold the session lock while publishing the context so a session created
+        # concurrently is mounted with the same context it observes.
+        with self._session_lock:
+            self._ssl_context = context
+            for session in list(self._all_sessions):
+                self._install_ssl_adapter(session)
+
+    def _install_ssl_adapter(self, session: requests.Session) -> None:
+        """Mount the weak-DH adapter, or restore the default HTTPS adapter.
+
+        The caller holds ``_session_lock``. Sessions that never received this
+        adapter are left alone, so a custom ``session_factory`` keeps its own
+        HTTPS adapter until weak DH is enabled.
+        """
+        https_prefix = "https://"
+        if self._ssl_context is not None:
+            session.mount(https_prefix, _SSLContextAdapter(self._ssl_context))
+            return
+        if isinstance(session.get_adapter(https_prefix), _SSLContextAdapter):
+            session.mount(https_prefix, requests.adapters.HTTPAdapter())
 
     def close(self) -> None:
         """
