@@ -28,7 +28,7 @@ If the problem still persists, you can post an Issue with details to see if othe
 
 ## TLS 1.3 and post-quantum (ML-KEM) requirements
 
-Tableau services are moving to post-quantum TLS, which requires TLS 1.3 and the ML-KEM key exchange. Tableau Cloud only supports TLS 1.3 and later, and will soon require ML-KEM. Tableau Server customers are also strongly encouraged to implement TLS 1.3+ with ML-KEM. The TSC library does not implement TLS itself. It relies on the Python Requests and urllib3 libraries and Python's built-in `ssl` module, so whether a connection succeeds depends on the OpenSSL version your Python is linked against. To connect to a service that requires ML-KEM, your Python must be built against **OpenSSL 3.5 or later**. The TSC library does not set a TLS version, cipher or key exchange group, so no TSC code changes are needed.
+Tableau services are moving to post-quantum TLS: TLS 1.3 with the ML-KEM key exchange. Tableau Cloud already accepts only TLS 1.3 and later and will soon require ML-KEM; Tableau Server customers are strongly encouraged to adopt the same setup. The TSC library leaves TLS to the Python Requests and urllib3 libraries and Python's built-in `ssl` module. It does not choose a TLS version, cipher, or key exchange group, so no changes to your TSC code are needed. A connection to a service that requires ML-KEM succeeds only when your Python is built against **OpenSSL 3.5 or later**.
 
 Python builds linked to older versions of OpenSSL, or to LibreSSL, cannot negotiate ML-KEM. One common example is the Python that ships with macOS, which uses LibreSSL. When connecting to a service that requires ML-KEM, these builds may fail with one of these symptoms:
 
