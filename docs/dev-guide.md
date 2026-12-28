@@ -30,7 +30,7 @@ add your contributions to the **development** branch.
    cd server-client-python
    ```
 
-1. Install dependencies and run the tests to make sure everything is passing:
+1. Make sure you're using Python 3.11 or later, then install the dependencies and run the tests:
 
    ```shell
    python -m pip install --upgrade pip
