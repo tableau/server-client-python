@@ -36,6 +36,11 @@ def main():
         action="store_true",
         help="Replace all existing MCP site overrides with example settings and update them. Use only on a test site.",
     )
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Reset (erase) all existing MCP site overrides. Use only on a test site.",
+    )
     args = parser.parse_args()
 
     # Set logging level based on user input, or error by default
@@ -52,38 +57,52 @@ def main():
         for key, value in current.items():
             print(f"  {key} = {value}")
 
-        if not args.apply:
-            print("\nRead-only mode. Use --apply on a test site to replace all existing MCP overrides.")
+        if not args.apply and not args.reset:
+            print("\nRead-only mode. Use --apply on a test site to replace all existing MCP overrides. Use --reset to erase all existing MCP overrides.")
             return
 
-        print("\nWARNING: This will replace all existing MCP site overrides and leave the example settings in place.")
-        print("\n--- Creating MCP site settings ---")
-        settings = TSC.McpSiteSettingsItem()
-        settings["INCLUDE_TOOLS"] = "datasource"
-        settings["MAX_RESULT_LIMIT"] = "100"
-        settings["DISABLE_METADATA_API_REQUESTS"] = "false"
+        if args.reset:
+            print("\n--- Clearing all MCP site settings ---")
+            settings = server.mcp_site_settings.get()
+            if len(settings) > 0:
+                changes = TSC.McpSiteSettingsItem()
+                for key, value in settings.items():
+                    print(f" clearing {key}")
+                    changes.mark_for_removal(key)
+                server.mcp_site_settings.update(changes)
+            else:
+                print("No settings to clear.")
 
-        result = server.mcp_site_settings.create(settings)
-        print(f"Created {len(result)} settings:")
-        for key, value in result.items():
-            print(f"  {key} = {value}")
+            return
 
-        # Update individual keys.
-        print("\n--- Updating MCP site settings ---")
-        update = TSC.McpSiteSettingsItem()
-        update["MAX_RESULT_LIMIT"] = "200"  # modify existing
-        update.mark_for_removal("INCLUDE_TOOLS")  # remove a key
+        if args.apply:
+            print("\n--- Creating MCP site settings ---")
+            settings = TSC.McpSiteSettingsItem()
+            settings["INCLUDE_TOOLS"] = "datasource,authoring,data-apps"
+            settings["MAX_RESULT_LIMIT"] = "100"
+            settings["DISABLE_METADATA_API_REQUESTS"] = "false"
 
-        result = server.mcp_site_settings.update(update)
-        print(f"Updated settings ({len(result)}):")
-        for key, value in result.items():
-            print(f"  {key} = {value}")
+            result = server.mcp_site_settings.create(settings)
+            print(f"Created {len(result)} settings:")
+            for key, value in result.items():
+                print(f"  {key} = {value}")
 
-        print("\n--- Final MCP site settings ---")
-        final = server.mcp_site_settings.get()
-        print(f"Final settings ({len(final)}):")
-        for key, value in final.items():
-            print(f"  {key} = {value}")
+            # Update individual keys.
+            print("\n--- Updating MCP site settings ---")
+            update = TSC.McpSiteSettingsItem()
+            update["MAX_RESULT_LIMIT"] = "200"  # modify existing
+            update.mark_for_removal("INCLUDE_TOOLS")  # remove a key
+
+            result = server.mcp_site_settings.update(update)
+            print(f"Updated settings ({len(result)}):")
+            for key, value in result.items():
+                print(f"  {key} = {value}")
+
+            print("\n--- Final MCP site settings ---")
+            final = server.mcp_site_settings.get()
+            print(f"Final settings ({len(final)}):")
+            for key, value in final.items():
+                print(f"  {key} = {value}")
 
 
 if __name__ == "__main__":
