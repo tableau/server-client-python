@@ -19,7 +19,7 @@ dependencies = [
     'urllib3>=2.8.0,<3',  # latest as at 11/16/26
     'typing_extensions>=4.0',
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
   "Programming Language :: Python",
   "Programming Language :: Python :: 3",
