@@ -2,7 +2,6 @@ from email.message import Message
 import io
 import os
 from contextlib import closing
-from typing_extensions import Concatenate, ParamSpec
 from urllib.parse import urljoin, urlparse
 from tableauserverclient import datetime_helpers as datetime
 
@@ -14,8 +13,10 @@ from collections.abc import Iterator
 from typing import (
     Any,
     Callable,
+    Concatenate,
     Generic,
     Optional,
+    ParamSpec,
     TYPE_CHECKING,
     TypeVar,
     Union,
@@ -25,7 +26,7 @@ from typing_extensions import Self
 from tableauserverclient.config import BYTES_PER_MB, config
 from tableauserverclient.models.pagination_item import PaginationItem
 from tableauserverclient.server.request_options import RequestOptions, RequestOptionsBase
-from tableauserverclient.filesys_helpers import to_filename, make_download_path
+from tableauserverclient.filesys_helpers import make_download_path, open_new_file, to_download_filename, to_filename
 
 from tableauserverclient.server.endpoint.exceptions import (
     FailedSignInError,
@@ -181,9 +182,6 @@ class Endpoint:
         # uncomment the following to log full responses in debug mode
         # BE CAREFUL WHEN SHARING THESE RESULTS - MAY CONTAIN YOUR SENSITIVE DATA
         # logger.debug(loggable_response)
-
-        if content_type == "application/xml":
-            self.parent_srv._namespace.detect(server_response.content)
 
         return server_response
 
@@ -476,6 +474,7 @@ class DownloadableMixin:
         self,
         url: str,
         filepath: PathOrFileW | None,
+        allowed_extensions: tuple[str, ...],
     ) -> PathOrFileW:
         """Stream content at url to filepath and return the resolved path.
 
@@ -486,7 +485,12 @@ class DownloadableMixin:
         filepath : PathOrFileW | None
             Destination file path or writable file object.  When None the file
             is saved to the current working directory using the server-supplied
-            filename from the Content-Disposition header.
+            filename from the Content-Disposition header. An existing file is
+            not overwritten; " (1)", " (2)", ... is added to the name instead.
+        allowed_extensions : tuple[str, ...]
+            Extensions accepted from the server-supplied filename when filepath
+            is None, without the leading dot. Any other extension is replaced by
+            the first entry.
 
         Returns
         -------
@@ -503,9 +507,12 @@ class DownloadableMixin:
                     filepath.write(chunk)
                 return filepath
             else:
-                filename = to_filename(os.path.basename(filename))
-                download_path = make_download_path(filepath, filename)
-                with open(download_path, "wb") as f:
+                if filepath is None:
+                    f, download_path = open_new_file(to_download_filename(filename, allowed_extensions))
+                else:
+                    download_path = make_download_path(filepath, to_filename(os.path.basename(filename)))
+                    f = open(download_path, "wb")
+                with f:
                     for chunk in server_response.iter_content(chunk_size):
                         f.write(chunk)
                 return os.path.abspath(download_path)
@@ -577,6 +584,9 @@ class QuerysetEndpoint(Endpoint, Generic[T]):
         queryset = QuerySet(self)
         queryset.request_options.fields |= set(fields) | set(("_default_",))
         return queryset
+
+    def find_by_name(self, name: str) -> list[T]:
+        return list(self.filter(name=name))
 
     def only_fields(self: Self, *fields: str) -> QuerySet:
         """
