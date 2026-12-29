@@ -1281,7 +1281,7 @@ Name | Description
 `owner_id` |  The identifier of the owner of the data source.
 `project_id` |  The identifier of the project associated with the data source. You must provide this identifier when you create an instance of a `DatasourceItem`.
 `project_name` |  The name of the project associated with the data source.
-`revision_notes` | (Optional) Notes for the revision this publish creates, for example why the data source changed. Requires REST API 3.30 or later; `datasources.publish` raises `EndpointUnavailableError` on older servers. The server trims the notes and rejects notes longer than 2000 characters.
+`revision_notes` | (Optional) Notes for the revision this publish creates, for example why the data source changed. Requires REST API 3.30 or later; `datasources.publish` raises `EndpointUnavailableError` on older servers. On publish, the server rejects notes longer than 2000 characters.
 `tags` |  The tags (list of strings) that have been added to the data source.
 `updated_at` |  The date and time when the data source was last updated.
 `use_remote_query_agent` | A Boolean value that indicates whether to allow or disallow your Tableau Cloud site to use Tableau Bridge clients. Bridge allows you to maintain data sources with live connections to supported on-premises data sources. See [Configure and Manage the Bridge Client Pool](https://help.tableau.com/current/online/en-us/to_enable_bridge_live_connections.htm) for more information.
@@ -11778,7 +11778,7 @@ Name  |  Description
 `preview_image`  | The thumbnail image for the view. You must first call the [workbooks.populate_preview_image](#workbookspopulate_preview_image) method to access this data.
 `project_id`  | The project id.
 `project_name` | The name of the project.
-`revision_notes` | (Optional) Notes for the revision this publish creates, for example why the workbook changed. Pass it to the constructor or set it before publishing. Requires REST API 3.30 or later; `workbooks.publish` raises `EndpointUnavailableError` on older servers. The server trims the notes and rejects notes longer than 2000 characters.
+`revision_notes` | (Optional) Notes for the revision this publish creates, for example why the workbook changed. Pass it to the constructor or set it before publishing. Requires REST API 3.30 or later; `workbooks.publish` raises `EndpointUnavailableError` on older servers. On publish, the server rejects notes longer than 2000 characters.
 `size` | The size of the workbook (in megabytes).
 `show_tabs`  |  (Boolean) Determines whether the workbook shows tabs for the view.
 `hidden_views` | (Optional) List of string names of views that need to be hidden when the workbook is published.
