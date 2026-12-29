@@ -402,6 +402,25 @@ def test_missing_location_header_raises_redirecterror(server: TSC.Server) -> Non
             server.auth.sign_in(TSC.TableauAuth("u", "p"))
 
 
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://test:abc/api/3.6/auth/signin",  # same host as the request
+        "https://test:99999/api/3.6/auth/signin",  # port out of range
+        "https://other-host:abc/api/3.6/auth/signin",  # different host
+    ],
+)
+def test_location_with_invalid_port_raises_redirecterror(server: TSC.Server, location: str) -> None:
+    # urlparse raises ValueError when asked for these ports. The walker reports them
+    # as RedirectError, like the other redirects it cannot follow, and does not put
+    # the target URL in the message.
+    with requests_mock.mock() as m:
+        m.post(server.auth.baseurl + "/signin", status_code=301, headers={"Location": location})
+        with pytest.raises(RedirectError, match="not a valid URL") as excinfo:
+            server.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert location not in str(excinfo.value)
+
+
 # --- Hop limits -------------------------------------------------------------
 
 

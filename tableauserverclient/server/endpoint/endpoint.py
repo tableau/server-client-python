@@ -241,8 +241,16 @@ class Endpoint:
                     f"{method_name} {current_url} returned HTTP {response.status_code} "
                     f"without a Location header; can't follow the redirect."
                 )
-            # Support relative Locations per RFC 7231.
-            next_url = urljoin(current_url, location)
+            # Support relative Locations per RFC 7231. urlparse raises ValueError
+            # when asked for a port that is not a number in 0-65535.
+            try:
+                next_url = urljoin(current_url, location)
+                urlparse(next_url).port
+            except ValueError as e:
+                raise RedirectError(
+                    f"{method_name} {urlparse(current_url).hostname} returned HTTP {response.status_code} "
+                    f"with a Location header that is not a valid URL ({e}); can't follow the redirect."
+                ) from e
             current_scheme = urlparse(current_url).scheme
             next_scheme = urlparse(next_url).scheme
             if current_scheme == "https" and next_scheme == "http":
