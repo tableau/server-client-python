@@ -1281,6 +1281,7 @@ Name | Description
 `owner_id` |  The identifier of the owner of the data source.
 `project_id` |  The identifier of the project associated with the data source. You must provide this identifier when you create an instance of a `DatasourceItem`.
 `project_name` |  The name of the project associated with the data source.
+`revision_notes` | (Optional) Notes for the revision this publish creates, for example why the data source changed. Requires REST API 3.30 or later; `datasources.publish` raises `EndpointUnavailableError` on older servers. The server trims the notes and rejects notes longer than 2000 characters.
 `tags` |  The tags (list of strings) that have been added to the data source.
 `updated_at` |  The date and time when the data source was last updated.
 `use_remote_query_agent` | A Boolean value that indicates whether to allow or disallow your Tableau Cloud site to use Tableau Bridge clients. Bridge allows you to maintain data sources with live connections to supported on-premises data sources. See [Configure and Manage the Bridge Client Pool](https://help.tableau.com/current/online/en-us/to_enable_bridge_live_connections.htm) for more information.
@@ -1569,6 +1570,7 @@ Error | Description
 `File path does not lead to an existing file.`  |  Raises an error of the file path is incorrect or if the file is missing.
 `Invalid mode defined.`  |  Raises an error if the publish mode is not one of the defined options.
 `Only .tds, tdsx, .tde, or .hyper files can be published as datasources.`  |  Raises an error if the type of file specified is not supported.
+`EndpointUnavailableError` | Raises an error if `revision_notes` is set and the server is older than REST API 3.30.
 
 
 **Returns**
@@ -2052,6 +2054,50 @@ for revision in datasource.revisions:
 <br>
 <br>
 
+#### datasources.get_revision_metadata
+
+```py
+datasources.get_revision_metadata(datasource_item, revision_number)
+```
+
+Gets the metadata for a specific data source revision, including its notes.
+
+REST API: [Get Data Source Revision](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#get_data_source_revision)
+
+**Parameters**
+
+Name | Description
+:--- | :---
+`datasource_item` | The `DatasourceItem` to get the revision for.
+`revision_number` | The revision number of the data source.
+
+**Exceptions**
+
+Error | Description
+:--- | :---
+`Datasource item missing ID. Datasource must be retrieved from server first.` | Raises an exception if the `datasource_item` does not have an id.
+`Revision number undefined.` | Raises an exception if `revision_number` is `None`.
+`No revision found in response` | Raises an exception if the server response has no revision.
+
+**Returns**
+
+Returns a `RevisionItem` with the revision number, publish time, publisher, whether it is the current revision, and its notes.
+
+**Version**
+
+Version 3.30 and later. See [REST API versions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_concepts_versions.htm).
+
+**Example**
+
+```py
+datasource = server.datasources.get_by_id('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b')
+revision = server.datasources.get_revision_metadata(datasource, '3')
+print(revision.revision_number, revision.created_at, revision.notes)
+```
+
+<br>
+<br>
+
 #### datasources.download_revision
 
 ```py
@@ -2123,6 +2169,49 @@ Version 2.3 and later. See [REST API versions](https://help.tableau.com/current/
 
 ```py
 server.datasources.delete_revision('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b', '2')
+```
+
+<br>
+<br>
+
+#### datasources.update_revision_metadata
+
+```py
+datasources.update_revision_metadata(datasource_item, revision_number, notes)
+```
+
+Replaces the notes of a data source revision. An empty string clears them.
+
+REST API: [Update Data Source Revision Notes](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#update_data_source_revision_notes)
+
+**Parameters**
+
+Name | Description
+:--- | :---
+`datasource_item` | The `DatasourceItem` whose revision to update.
+`revision_number` | The revision number of the data source.
+`notes` | The new notes for the revision. Pass an empty string to clear them.
+
+**Exceptions**
+
+Error | Description
+:--- | :---
+`Datasource item missing ID. Datasource must be retrieved from server first.` | Raises an exception if the `datasource_item` does not have an id.
+`Revision number and notes are required.` | Raises an exception if `revision_number` or `notes` is `None`.
+
+**Returns**
+
+None.
+
+**Version**
+
+Version 3.30 and later. See [REST API versions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_concepts_versions.htm).
+
+**Example**
+
+```py
+datasource = server.datasources.get_by_id('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b')
+server.datasources.update_revision_metadata(datasource, '3', 'Fixed the Q4 totals')
 ```
 
 <br>
@@ -11689,6 +11778,7 @@ Name  |  Description
 `preview_image`  | The thumbnail image for the view. You must first call the [workbooks.populate_preview_image](#workbookspopulate_preview_image) method to access this data.
 `project_id`  | The project id.
 `project_name` | The name of the project.
+`revision_notes` | (Optional) Notes for the revision this publish creates, for example why the workbook changed. Pass it to the constructor or set it before publishing. Requires REST API 3.30 or later; `workbooks.publish` raises `EndpointUnavailableError` on older servers. The server trims the notes and rejects notes longer than 2000 characters.
 `size` | The size of the workbook (in megabytes).
 `show_tabs`  |  (Boolean) Determines whether the workbook shows tabs for the view.
 `hidden_views` | (Optional) List of string names of views that need to be hidden when the workbook is published.
@@ -11867,6 +11957,7 @@ Error | Description
 `Invalid mode defined.`  |  Raises an error if the publish mode is not one of the defined options.
 `Workbooks cannot be appended.` | The `mode` must be set to `Overwrite` or `CreateNew`.
 `Only .twb or twbx files can be published as workbooks.`  |  Raises an error if the type of file specified is not supported.
+`EndpointUnavailableError` | Raises an error if `revision_notes` is set and the server is older than REST API 3.30.
 
 See the REST API [Publish Workbook](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref.htm#publish_workbook) for additional error codes.
 
@@ -12713,6 +12804,49 @@ Version 2.3 and later. See [REST API versions](https://help.tableau.com/current/
 
 ```py
 server.workbooks.delete_revision('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b', '2')
+```
+
+<br>
+<br>
+
+#### workbooks.update_revision_metadata
+
+```py
+workbooks.update_revision_metadata(workbook_item, revision_number, notes)
+```
+
+Replaces the notes of a workbook revision. An empty string clears them.
+
+REST API: [Update Workbook Revision Notes](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_revisions.htm#update_workbook_revision_notes)
+
+**Parameters**
+
+Name | Description
+:--- | :---
+`workbook_item` | The `WorkbookItem` whose revision to update.
+`revision_number` | The revision number of the workbook.
+`notes` | The new notes for the revision. Pass an empty string to clear them.
+
+**Exceptions**
+
+Error | Description
+:--- | :---
+`Workbook item missing ID. Workbook must be retrieved from server first.` | Raises an exception if the `workbook_item` does not have an id.
+`Revision number and notes are required.` | Raises an exception if `revision_number` or `notes` is `None`.
+
+**Returns**
+
+None.
+
+**Version**
+
+Version 3.30 and later. See [REST API versions](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_concepts_versions.htm).
+
+**Example**
+
+```py
+workbook = server.workbooks.get_by_id('1a2a3b4b-5c6c-7d8d-9e0e-1f2f3a4a5b6b')
+server.workbooks.update_revision_metadata(workbook, '3', 'Fixed the Q4 totals')
 ```
 
 <br>
