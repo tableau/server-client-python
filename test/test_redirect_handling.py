@@ -305,6 +305,31 @@ def test_http_to_https_upgrade_normalizes_default_ports() -> None:
     assert s._server_address == "https://test"
 
 
+@pytest.mark.parametrize(
+    "stored, location, expected",
+    [
+        # IPv6 literals keep their brackets, with and without a target port.
+        ("http://[::1]", "https://[::1]/api/3.6/auth/signin", "https://[::1]"),
+        ("http://[::1]:8080", "https://[::1]:8443/api/3.6/auth/signin", "https://[::1]:8443"),
+        # A path prefix on the stored address (a proxy mounted under /tableau) survives.
+        ("http://test/tableau", "https://test/tableau/api/3.6/auth/signin", "https://test/tableau"),
+        ("http://test:8080/tableau", "https://test:8443/tableau/api/3.6/auth/signin", "https://test:8443/tableau"),
+        # Hostnames compare case-insensitively; the promoted host is lowercase.
+        ("http://TEST", "https://test/api/3.6/auth/signin", "https://test"),
+        # User info in the stored address is kept, since requests uses it for basic auth.
+        ("http://user:pw@test", "https://test/api/3.6/auth/signin", "https://user:pw@test"),
+    ],
+)
+def test_http_to_https_upgrade_rebuilds_the_stored_address(stored: str, location: str, expected: str) -> None:
+    s = TSC.Server(stored, False)
+    assert s._server_address == stored
+    with requests_mock.mock() as m:
+        m.post(s.auth.baseurl + "/signin", status_code=301, headers={"Location": location})
+        m.post(location, text=_sign_in_xml())
+        s.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert s._server_address == expected
+
+
 def test_http_to_https_upgrade_does_not_promote_to_different_host_with_port(server: TSC.Server) -> None:
     # Cross-host redirect: even to an https:8443 endpoint, do NOT rewrite
     # the stored server address. Same non-promotion contract as the

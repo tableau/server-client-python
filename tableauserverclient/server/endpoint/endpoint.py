@@ -2,7 +2,7 @@ from email.message import Message
 import io
 import os
 from contextlib import closing
-from urllib.parse import urljoin, urlparse
+from urllib.parse import ParseResult, urljoin, urlparse, urlunparse
 from tableauserverclient import datetime_helpers as datetime
 
 import abc
@@ -69,6 +69,27 @@ JSON_CONTENT_TYPE = "application/json"
 CONTENT_TYPE_HEADER = "content-type"
 TABLEAU_AUTH_HEADER = "x-tableau-auth"
 USER_AGENT_HEADER = "User-Agent"
+
+
+def _http_host_and_port(parsed: ParseResult) -> tuple[str, int]:
+    # Lowercased hostname (RFC 3986) and port, with an implicit port read as 80,
+    # so http://host and http://host:80 compare equal. urlparse does not
+    # normalize IDN, so a unicode and a punycode spelling of one host compare
+    # as different; that only means the address is not promoted.
+    return ((parsed.hostname or "").lower(), parsed.port or 80)
+
+
+def _https_address(stored: ParseResult, target: ParseResult) -> str:
+    # The stored http:// address with its scheme and host:port swapped for the
+    # redirect target's, so a path prefix and any user info in the stored address
+    # survive. An explicit :443 is dropped since it is the https default.
+    host = (target.hostname or "").lower()
+    if ":" in host:  # IPv6 literal: urlparse strips the brackets
+        host = f"[{host}]"
+    port = f":{target.port}" if target.port and target.port != 443 else ""
+    user_info = stored.netloc.rpartition("@")[0]
+    netloc = f"{user_info}@{host}{port}" if user_info else f"{host}{port}"
+    return urlunparse(stored._replace(scheme="https", netloc=netloc))
 
 
 class Endpoint:
@@ -232,15 +253,14 @@ class Endpoint:
             # http -> https upgrade on the same host: promote the stored server
             # address so subsequent requests skip this redirect round-trip.
             # Two comparisons here:
-            #   * current vs next: same-host check across schemes. Compare
-            #     hostnames case-insensitively (RFC 3986); scheme-default
-            #     port differs across schemes so port is not part of this
-            #     check. Explicit ports are rare in real Tableau deployments
-            #     and a cross-scheme cross-port hop is unusual enough that
-            #     falling through to "no promotion" is the safe default.
-            #   * old_address vs current: same-scheme (both http) check.
-            #     Normalize explicit-vs-implicit port so http://host and
-            #     http://host:80 compare equal.
+            #   * current vs next: same hostname across schemes, compared
+            #     case-insensitively (RFC 3986). The port is not compared
+            #     because the scheme default differs; the promoted address
+            #     takes the target's port (for example https on 8443).
+            #   * old_address vs current: the stored address and the request
+            #     that was redirected are the same http host and port.
+            #     http://host and http://host:80 compare equal.
+            # The promoted address keeps the stored address's path prefix.
             if current_scheme == "http" and next_scheme == "https":
                 current_parsed = urlparse(current_url)
                 next_parsed = urlparse(next_url)
@@ -249,44 +269,22 @@ class Endpoint:
                 if current_host and current_host == next_host:
                     old_address = self.parent_srv._server_address
                     old_parsed = urlparse(old_address)
-                    default_http_port = 80
-
-                    def _hostport(parsed):
-                        return ((parsed.hostname or "").lower(), parsed.port or default_http_port)
-
-                    if old_parsed.scheme == "http" and _hostport(old_parsed) == _hostport(current_parsed):
-                        # Build new_address from the redirect target's netloc so the
-                        # target's port survives. Stripping "http://" off old_address
-                        # (its predecessor) silently dropped the target port and
-                        # broke enterprise on-prem deployments that run HTTPS on a
-                        # non-default port (e.g. 8443). Normalize an explicit 443
-                        # away since it is the HTTPS default.
-                        next_port = next_parsed.port
-                        port_suffix = f":{next_port}" if next_port and next_port != 443 else ""
-                        new_address = f"https://{next_host}{port_suffix}"
+                    if old_parsed.scheme == "http" and _http_host_and_port(old_parsed) == _http_host_and_port(
+                        current_parsed
+                    ):
+                        new_address = _https_address(old_parsed, next_parsed)
                         self.parent_srv._server_address = new_address
                         logger.info(f"Server redirected to HTTPS; updated server address to {new_address}")
-            # Auth-material policy: the request `parameters` (headers, body,
-            # cookies) are forwarded to the redirect target unchanged. Two
-            # cases carry credentials:
+            # The request `parameters` (headers, body, cookies) are forwarded to
+            # the redirect target unchanged, whether or not it is the same host.
+            # Two cases carry credentials:
             #   1. Already-signed-in calls carry the issued token in the
             #      X-Tableau-Auth header and session cookies.
             #   2. sign_in itself has no token yet; the raw credentials
             #      (username+password or PAT secret) travel in the POST
             #      body of the signin request.
-            # Both are forwarded on redirect. This is intentional. TSC is a
-            # client library for a specific server the caller has already
-            # agreed to trust, and customers routinely deploy Tableau Server
-            # behind reverse proxies, load balancers, and SSO front-ends that
-            # redirect between hosts within their own infrastructure
-            # (e.g. tableau.corp.example -> east.tableau.corp.example, or
-            # an SSO IdP -> the auth-callback endpoint on a different
-            # subdomain). Stripping credentials on cross-host redirects
-            # would break sign-in against every such deployment.
-            # The HTTPS -> HTTP downgrade guard above (line 208) is the
-            # boundary that keeps this from becoming a security regression:
-            # once the caller connects over HTTPS, credentials never leave
-            # TLS to a downgraded target.
+            # The only guard is the HTTPS -> HTTP downgrade check above. It does
+            # not stop a redirect to a different host, or an http -> http redirect.
             logger.debug(f"Following {response.status_code} redirect: {current_url} -> {next_url}")
             history.append(response)
             current_url = next_url
