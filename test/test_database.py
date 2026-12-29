@@ -109,6 +109,49 @@ def test_populate_data_quality_warning(server):
         assert str(first_dqw.updated_at) == "2021-04-09 18:39:54+00:00"
 
 
+def _two_default_table_rules(server, m):
+    database = TSC.DatabaseItem("test")
+    database._id = "0448d2ed-590d-4fa0-b272-a2a8a24555b5"
+    group_a = "c8f2773a-c83a-11e8-8c8f-33e6d787b506"
+    group_b = "d9e3884b-d94b-22f9-9d54-44f7e898c617"
+    rules = [
+        TSC.PermissionsRule(
+            grantee=TSC.GroupItem.as_reference(group_a),
+            capabilities={TSC.Permission.Capability.Read: TSC.Permission.Mode.Allow},
+        ),
+        TSC.PermissionsRule(
+            grantee=TSC.GroupItem.as_reference(group_b),
+            capabilities={TSC.Permission.Capability.Write: TSC.Permission.Mode.Deny},
+        ),
+    ]
+    m.delete(
+        f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/{group_a}/Read/Allow",
+        status_code=204,
+    )
+    m.delete(
+        f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/{group_b}/Write/Deny",
+        status_code=204,
+    )
+    return database, rules
+
+
+def test_delete_table_default_permissions_accepts_a_list(server):
+    with requests_mock.mock() as m, warnings.catch_warnings():
+        warnings.simplefilter("error")
+        database, rules = _two_default_table_rules(server, m)
+        server.databases.delete_table_default_permissions(database, rules)
+        assert m.call_count == 2
+
+
+def test_delete_table_default_permissions_list_in_swapped_order_warns(server):
+    with requests_mock.mock() as m:
+        database, rules = _two_default_table_rules(server, m)
+        with pytest.warns(DeprecationWarning, match="deprecated") as record:
+            server.databases.delete_table_default_permissions(rules, database)
+        assert m.call_count == 2
+    assert record[0].filename == __file__
+
+
 def test_delete(server):
     with requests_mock.mock() as m:
         m.delete(server.databases.baseurl + "/0448d2ed-590d-4fa0-b272-a2a8a24555b5", status_code=204)

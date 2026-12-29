@@ -2,7 +2,6 @@ from tableauserverclient.helpers.logging import logger
 
 import requests
 import threading
-import urllib3
 import ssl
 import weakref
 
@@ -51,7 +50,6 @@ from tableauserverclient.server.exceptions import (
     EndpointUnavailableError,
 )
 from tableauserverclient.server.endpoint.exceptions import NotSignedInError
-from tableauserverclient.namespace import Namespace
 
 _PRODUCT_TO_REST_VERSION = {
     "10.0": "2.3",
@@ -63,6 +61,11 @@ _PRODUCT_TO_REST_VERSION = {
 
 minimum_supported_server_version = "2.3"
 default_server_version = "2.4"  # first version that dropped the legacy auth endpoint
+
+# The REST API has used the "http://tableau.com/api" XML namespace since Tableau
+# Server 8.3 (2015). Callers on older servers are unsupported.
+NAMESPACE = "http://tableau.com/api"
+_NAMESPACE_MAP = {"t": NAMESPACE}
 
 
 class _AuthState(NamedTuple):
@@ -224,7 +227,6 @@ class Server:
         self.data_acceleration_report = DataAccelerationReport(self)
         self.data_alerts = DataAlerts(self)
         self.fileuploads = Fileuploads(self)
-        self._namespace = Namespace()
         self.flow_runs = FlowRuns(self)
         self.metrics = Metrics(self)
         self.custom_views = CustomViews(self)
@@ -242,7 +244,11 @@ class Server:
 
         self.validate_connection_settings()  # does not make an actual outgoing request
 
-        self.version = default_server_version
+        # The constructor default is not a claim about the server. Site
+        # attributes are version-gated only after this is set explicitly or
+        # use_server_version() replaces it.
+        self._version = default_server_version
+        self._version_is_explicit = False
         self._use_server_version = use_server_version
 
     def validate_connection_settings(self):
@@ -260,10 +266,8 @@ class Server:
 
     def add_http_options(self, options_dict: dict):
         try:
+            options_dict.keys()  # reject non-mappings that dict.update would accept, such as lists of pairs
             self._http_options.update(options_dict)
-            if "verify" in options_dict.keys() and self._http_options.get("verify") is False:
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-                # would be nice if you could turn them back on
         except Exception as be:
             # expected errors on invalid input:
             # 'set' object has no attribute 'keys', 'list' object has no attribute 'keys'
@@ -365,6 +369,15 @@ class Server:
         self.use_server_version()
         logger.info("use use_server_version instead", DeprecationWarning)
 
+    @property
+    def version(self) -> str:
+        return self._version
+
+    @version.setter
+    def version(self, value: str) -> None:
+        self._version = value
+        self._version_is_explicit = True
+
     def check_at_least_version(self, target: str):
         server_version = Version(self.version or "2.4")
         target_version = Version(target)
@@ -381,7 +394,7 @@ class Server:
 
     @property
     def namespace(self):
-        return self._namespace()
+        return dict(_NAMESPACE_MAP)
 
     @property
     def auth_token(self):

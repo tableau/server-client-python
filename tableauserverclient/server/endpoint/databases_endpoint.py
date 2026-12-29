@@ -1,7 +1,7 @@
 import logging
 import warnings
 from typing import TYPE_CHECKING
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from tableauserverclient.models.permissions_item import PermissionsRule
 from tableauserverclient.server.endpoint.default_permissions_endpoint import _DefaultPermissionsEndpoint
@@ -194,9 +194,11 @@ class Databases(Endpoint, TaggingMixin):
         return self._default_permissions.update_default_permissions(item, rules, Resource.Table)
 
     @api(version="3.5")
-    def delete_table_default_permissions(self, item: DatabaseItem, rule: PermissionsRule) -> None:
+    def delete_table_default_permissions(
+        self, item: DatabaseItem, rule: PermissionsRule | Sequence[PermissionsRule]
+    ) -> None:
         """
-        Deletes the specified default table permission rule from the database.
+        Deletes the specified default table permission rule, or each rule in a list, from the database.
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_permissions.htm#delete_default_permission
 
@@ -205,21 +207,23 @@ class Databases(Endpoint, TaggingMixin):
         item : DatabaseItem
             The database item to delete default table permissions from.
 
-        rule : PermissionsRule
-            The permissions rule to delete from the database.
+        rule : PermissionsRule | Sequence[PermissionsRule]
+            The permissions rule, or a sequence of rules, to delete from the database. REST deletes one
+            capability per request. If one DELETE fails partway through a list, the earlier rules are
+            already deleted.
 
         Returns
         -------
         None
         """
-        if isinstance(item, PermissionsRule) and isinstance(rule, DatabaseItem):
+        if isinstance(rule, DatabaseItem):
             warnings.warn(
                 "delete_table_default_permissions(rule, item) is deprecated; pass (item, rule) like the other "
                 "permissions methods.",
                 DeprecationWarning,
                 stacklevel=3,
             )
-            item, rule = rule, item
+            item, rule = rule, item  # type: ignore[assignment]
         self._default_permissions.delete_default_permission(item, rule, Resource.Table)
 
     @api(version="3.5")
