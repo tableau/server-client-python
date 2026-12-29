@@ -103,7 +103,7 @@ class Server:
         (https://MY-SERVER/api/2.5/). Each release of Tableau Server supports
         specific versions of the REST API. New versions of the REST API are
         released with Tableau Server. By default, the value of version is set to
-        '2.3', which corresponds to Tableau Server 10.0. You can view or set
+        '3.0', which corresponds to Tableau Server 2018.1. You can view or set
         this value. You might need to set this to a different value, for
         example, if you want to access features that are supported by the server
         and a later version of the REST API. For more information, see REST API
