@@ -40,6 +40,10 @@ jobs:
         python-version: ${{ matrix.python-version }}
         allow-prereleases: ${{ matrix.allow-prereleases || false }}
 
+    - name: Log TLS support
+      run: |
+        python -c "import ssl, sys; print(sys.version); print('OpenSSL:', ssl.OPENSSL_VERSION); print('HAS_TLSv1_3:', ssl.HAS_TLSv1_3); print('set_groups:', hasattr(ssl.SSLContext, 'set_groups'))"
+
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip

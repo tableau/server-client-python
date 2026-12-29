@@ -163,6 +163,12 @@ class Server:
     enforce stronger security requirements. You can temporarily work around this using
     configure_ssl(allow_weak_dh=True), but this reduces security and should only be used
     as a temporary measure until the server can be upgraded.
+
+    TSC does not implement TLS itself; it relies on ``requests``, ``urllib3`` and
+    Python's ``ssl`` module. Tableau services are moving to post-quantum TLS (TLS 1.3
+    with ML-KEM key exchange), which requires a Python built against OpenSSL 3.5 or
+    later. See https://tableau.github.io/server-client-python/docs/troubleshooting#tls-13-and-post-quantum-ml-kem-requirements
+    for how to check your Python and what to do if the connection fails.
     """
 
     class PublishMode:
@@ -492,6 +498,13 @@ class Server:
         allow_weak_dh : bool, optional
             If True, allows connections to servers with DH keys that are considered too small by modern Python versions.
             WARNING: This reduces security and should only be used as a temporary workaround.
+
+        Notes
+        -----
+        This builds its context with ``ssl.create_default_context()``, so TLS version and key exchange
+        group negotiation are left at their defaults. If you supply your own ``ssl.SSLContext`` instead,
+        do not cap the TLS version or override the key exchange groups, or connections to services that
+        require TLS 1.3 with ML-KEM will fail.
         """
         if allow_weak_dh:
             logger.warning(
