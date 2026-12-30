@@ -1,5 +1,11 @@
 from tableauserverclient.bin._version import get_versions
-from tableauserverclient.namespace import NEW_NAMESPACE as DEFAULT_NAMESPACE
+
+# Inlined as a string literal (rather than imported from server.server) so
+# loading `tableauserverclient` doesn't force the full server + endpoint
+# import graph to load just to read a constant. Kept in sync with the
+# NAMESPACE constant defined in tableauserverclient/server/server.py.
+DEFAULT_NAMESPACE = "http://tableau.com/api"
+
 from tableauserverclient.models import (
     AuthFederationConnectorItem,
     AuthFederationItem,
@@ -48,7 +54,10 @@ from tableauserverclient.models import (
     SiteItem,
     ServerInfoItem,
     SubscriptionItem,
+    ContentItem,
+    OwnedItem,
     TableauItem,
+    TaggableItem,
     TableItem,
     TableauAuth,
     Target,
@@ -57,6 +66,7 @@ from tableauserverclient.models import (
     ViewItem,
     VirtualConnectionItem,
     WebhookItem,
+    WebhookTestResultItem,
     WeeklyInterval,
     WorkbookItem,
 )
@@ -149,9 +159,12 @@ __all__ = [
     "SiteAuthConfiguration",
     "SiteOIDCConfiguration",
     "Sort",
+    "ContentItem",
+    "OwnedItem",
     "SubscriptionItem",
     "TableauAuth",
     "TableauItem",
+    "TaggableItem",
     "TableItem",
     "Target",
     "TaskItem",
@@ -159,6 +172,7 @@ __all__ = [
     "ViewItem",
     "VirtualConnectionItem",
     "WebhookItem",
+    "WebhookTestResultItem",
     "WeeklyInterval",
     "WorkbookItem",
 ]

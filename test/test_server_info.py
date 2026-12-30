@@ -11,7 +11,6 @@ TEST_ASSET_DIR = Path(__file__).parent / "assets"
 SERVER_INFO_GET_XML = TEST_ASSET_DIR / "server_info_get.xml"
 SERVER_INFO_25_XML = TEST_ASSET_DIR / "server_info_25.xml"
 SERVER_INFO_404 = TEST_ASSET_DIR / "server_info_404.xml"
-SERVER_INFO_AUTH_INFO_XML = TEST_ASSET_DIR / "server_info_auth_info.xml"
 SERVER_INFO_WRONG_SITE = TEST_ASSET_DIR / "server_info_wrong_site.html"
 
 
@@ -23,7 +22,7 @@ def server():
     # Fake signin
     server._site_id = "dad65087-b08b-4603-af4e-2887b8aafc67"
     server._auth_token = "j80k54ll2lfMZ0tv97mlPvvSCRyD0DOM"
-    server.version = "2.4"
+    server.version = "3.0"
 
     return server
 
@@ -38,20 +37,6 @@ def test_server_info_get(server: TSC.Server) -> None:
         assert "10.1.0" == actual.product_version
         assert "10100.16.1024.2100" == actual.build_number
         assert "3.10" == actual.rest_api_version
-
-
-def test_server_info_use_highest_version_downgrades(server: TSC.Server) -> None:
-    # This is the auth.xml endpoint present back to 9.0 Servers
-    auth_response_xml = SERVER_INFO_AUTH_INFO_XML.read_text()
-    # 10.1 serverInfo response
-    si_response_xml = SERVER_INFO_404.read_text()
-    with requests_mock.mock() as m:
-        # Return a 404 for serverInfo so we can pretend this is an old Server
-        m.get(server.server_address + "/api/2.4/serverInfo", text=si_response_xml, status_code=404)
-        m.get(server.server_address + "/auth?format=xml", text=auth_response_xml)
-        server.use_server_version()
-        # does server-version[9.2] lookup in PRODUCT_TO_REST_VERSION
-        assert server.version == "2.2"
 
 
 def test_server_info_use_highest_version_upgrades(server: TSC.Server) -> None:
@@ -70,7 +55,7 @@ def test_server_use_server_version_flag(server: TSC.Server) -> None:
     # version is not updated at construction time
     server = TSC.Server("http://test", use_server_version=True)
     assert server._use_server_version is True
-    assert server.version == "2.4"  # still at default until sign_in
+    assert server.version == "3.0"  # still at default until sign_in
 
 
 def test_server_wrong_site(server: TSC.Server) -> None:
@@ -79,3 +64,26 @@ def test_server_wrong_site(server: TSC.Server) -> None:
         m.get(server.server_info.baseurl, text=response, status_code=404)
         with pytest.raises(NonXMLResponseError):
             server.server_info.get()
+
+
+def test_use_server_version_server_info_not_found(server: TSC.Server, caplog: pytest.LogCaptureFixture) -> None:
+    response_404 = SERVER_INFO_404.read_text()
+    with requests_mock.mock() as m:
+        m.get(server.server_info.baseurl, text=response_404, status_code=404)
+        server.use_server_version()
+
+        # no fallback to the removed legacy /auth?format=xml endpoint
+        assert [server.server_info.baseurl] == [r.url for r in m.request_history]
+
+    assert "3.0" == server.version
+    assert "Could not get version info from server" in caplog.text
+
+
+def test_use_server_version_endpoint_unavailable(server: TSC.Server, caplog: pytest.LogCaptureFixture) -> None:
+    response_404001 = SERVER_INFO_404.read_text().replace("404003", "404001")
+    with requests_mock.mock() as m:
+        m.get(server.server_info.baseurl, text=response_404001, status_code=404)
+        server.use_server_version()
+
+    assert "3.0" == server.version
+    assert any(r.levelname == "WARNING" and "Could not get version info" in r.message for r in caplog.records)

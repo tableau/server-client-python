@@ -20,7 +20,7 @@
 #   # Wait for a specific job to finish.
 #   python samples/list_jobs.py --wait <job_id>
 #
-# To run the script, you must have installed Python 3.10 or later.
+# To run the script, you must have installed Python 3.11 or later.
 ####
 
 import argparse

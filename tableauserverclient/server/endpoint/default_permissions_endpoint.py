@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 from tableauserverclient.helpers.logging import logger
 
 # these are the only two items that can hold default permissions for another type
-BaseItem = DatabaseItem | ProjectItem
+DefaultPermissionsTarget = DatabaseItem | ProjectItem
 
 
 class _DefaultPermissionsEndpoint(Endpoint):
@@ -39,7 +39,7 @@ class _DefaultPermissionsEndpoint(Endpoint):
     __repr__ = __str__
 
     def update_default_permissions(
-        self, resource: BaseItem, permissions: Sequence[PermissionsRule], content_type: Resource | str
+        self, resource: DefaultPermissionsTarget, permissions: Sequence[PermissionsRule], content_type: Resource | str
     ) -> list[PermissionsRule]:
         url = f"{self.owner_baseurl()}/{resource.id}/default-permissions/{plural_type(content_type)}"
         update_req = RequestFactory.Permission.add_req(permissions)
@@ -51,30 +51,37 @@ class _DefaultPermissionsEndpoint(Endpoint):
         return permissions
 
     def delete_default_permission(
-        self, resource: BaseItem, rule: PermissionsRule, content_type: Resource | str
+        self,
+        resource: DefaultPermissionsTarget,
+        rule: PermissionsRule | Sequence[PermissionsRule],
+        content_type: Resource | str,
     ) -> None:
-        for capability, mode in rule.capabilities.items():
-            # Made readability better but line is too long, will make this look better
-            url = (
-                "{baseurl}/{content_id}/default-permissions/"
-                "{content_type}/{grantee_type}/{grantee_id}/{cap}/{mode}".format(
-                    baseurl=self.owner_baseurl(),
-                    content_id=resource.id,
-                    content_type=plural_type(content_type),
-                    grantee_type=rule.grantee.tag_name + "s",
-                    grantee_id=rule.grantee.id,
-                    cap=capability,
-                    mode=mode,
+        # The REST API deletes one capability at a time. Accept a list here,
+        # the same way PermissionsEndpoint.delete does, so callers can remove
+        # every default rule they were given.
+        rules = [rule] if isinstance(rule, PermissionsRule) else list(rule)
+        for one_rule in rules:
+            for capability, mode in one_rule.capabilities.items():
+                url = (
+                    "{baseurl}/{content_id}/default-permissions/"
+                    "{content_type}/{grantee_type}/{grantee_id}/{cap}/{mode}".format(
+                        baseurl=self.owner_baseurl(),
+                        content_id=resource.id,
+                        content_type=plural_type(content_type),
+                        grantee_type=one_rule.grantee.tag_name + "s",
+                        grantee_id=one_rule.grantee.id,
+                        cap=capability,
+                        mode=mode,
+                    )
                 )
-            )
 
-            logger.debug(f"Removing {mode} permission for capability {capability}")
+                logger.debug(f"Removing {mode} permission for capability {capability}")
 
-            self.delete_request(url)
+                self.delete_request(url)
 
-        logger.info(f"Deleted permission for {rule.grantee.tag_name} {rule.grantee.id} item {resource.id}")
+            logger.info(f"Deleted permission for {one_rule.grantee.tag_name} {one_rule.grantee.id} item {resource.id}")
 
-    def populate_default_permissions(self, item: BaseItem, content_type: Resource | str) -> None:
+    def populate_default_permissions(self, item: DefaultPermissionsTarget, content_type: Resource | str) -> None:
         if not item.id:
             error = "Server item is missing ID. Item must be retrieved from server first."
             raise MissingRequiredFieldError(error)
@@ -86,7 +93,7 @@ class _DefaultPermissionsEndpoint(Endpoint):
         logger.info(f"Populated default {content_type} permissions for item (ID: {item.id})")
 
     def _get_default_permissions(
-        self, item: BaseItem, content_type: Resource | str, req_options: "RequestOptions | None" = None
+        self, item: DefaultPermissionsTarget, content_type: Resource | str, req_options: "RequestOptions | None" = None
     ) -> list[PermissionsRule]:
         url = f"{self.owner_baseurl()}/{item.id}/default-permissions/{plural_type(content_type)}"
         server_response = self.get_request(url, req_options)
