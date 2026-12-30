@@ -15,6 +15,7 @@ from .exceptions import UnpopulatedPropertyError
 from .permissions_item import PermissionsRule
 from .property_decorators import (
     property_is_boolean,
+    property_is_boolean_or_none,
     property_is_data_acceleration_config,
 )
 from .revision_item import RevisionItem
@@ -41,6 +42,18 @@ class WorkbookItem:
     show_tabs : bool, optional
         Determines whether the workbook shows tabs for the view.
 
+    bridge_refresh_embedded_files : bool | None, optional
+        Intended for Tableau Cloud sites that use Bridge. Opts in to bridge refresh
+        for embedded extracts over file-based connections in the workbook. Sent only
+        when the workbook is published. If None (the default), the setting is not
+        sent. Requires REST API 3.30 or later. Publishing with this set raises
+        EndpointUnavailableError on a lower REST version.
+
+    revision_notes : str | None, optional
+        Notes for the revision this publish creates, for example why the
+        workbook changed. Requires REST API 3.30 or later; publish raises
+        EndpointUnavailableError on older servers.
+
     Attributes
     ----------
     connections : list[ConnectionItem]
@@ -61,7 +74,13 @@ class WorkbookItem:
         User-defined description of the workbook.
 
     encrypt_extracts : bool | None
-        Indicates whether extracts are encrypted.
+        Assign this before publishing to send ``encryptExtracts``. ``True``
+        encrypts the workbook's extracts and ``False`` leaves them unencrypted.
+        ``None`` omits the attribute. A value read from the server is kept on
+        the item but is not sent on publish until this property is assigned.
+        Assign ``None`` to omit it again after a previous assignment. The
+        server rejects ``false`` on a site that enforces encryption (409037)
+        and ``true`` on a site where encryption is disabled (409036).
 
     has_extracts : bool | None
         Indicates whether the workbook has extracts.
@@ -130,13 +149,15 @@ class WorkbookItem:
         show_tabs: bool = False,
         thumbnails_user_id: str | None = None,
         thumbnails_group_id: str | None = None,
+        bridge_refresh_embedded_files: bool | None = None,
+        revision_notes: str | None = None,
     ) -> None:
         self._connections = None
         self._content_url = None
         self._webpage_url = None
         self._created_at = None
         self._id: str | None = None
-        self._initial_tags: set = set()
+        self._initial_tags: set[str] = set()
         self._pdf: Callable[[], bytes] | None = None
         self._powerpoint: Callable[[], bytes] | None = None
         self._preview_image: Callable[[], bytes] | None = None
@@ -151,6 +172,8 @@ class WorkbookItem:
         # workaround for Personal Space workbooks without a project
         self.project_id: str | None = project_id or uuid.uuid4().__str__()
         self.show_tabs = show_tabs
+        self.bridge_refresh_embedded_files = bridge_refresh_embedded_files
+        self.revision_notes: str | None = revision_notes
         self.hidden_views: list[str] | None = None
         self.tags: set[str] = set()
         self.data_acceleration_config = {
@@ -169,6 +192,7 @@ class WorkbookItem:
         self._owner: UserItem | None = None
         self._location: LocationItem | None = None
         self._encrypt_extracts: bool | None = None
+        self._encrypt_extracts_assigned = False
         self._default_view_id: str | None = None
         self._share_description: str | None = None
         self._last_published_at: datetime.datetime | None = None
@@ -264,6 +288,15 @@ class WorkbookItem:
         self._show_tabs = value
 
     @property
+    def bridge_refresh_embedded_files(self) -> bool | None:
+        return self._bridge_refresh_embedded_files
+
+    @bridge_refresh_embedded_files.setter
+    @property_is_boolean_or_none
+    def bridge_refresh_embedded_files(self, value: bool | None):
+        self._bridge_refresh_embedded_files = value
+
+    @property
     def size(self):
         return self._size
 
@@ -356,6 +389,13 @@ class WorkbookItem:
     @property
     def encrypt_extracts(self) -> bool | None:
         return self._encrypt_extracts
+
+    @encrypt_extracts.setter
+    def encrypt_extracts(self, value: bool | None) -> None:
+        if value is not None and not isinstance(value, bool):
+            raise ValueError("Boolean expected for encrypt_extracts flag.")
+        self._encrypt_extracts = value
+        self._encrypt_extracts_assigned = True
 
     @property
     def default_view_id(self) -> str | None:

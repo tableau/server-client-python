@@ -1,7 +1,7 @@
 ####
 # This script demonstrates how to log in to Tableau Server Client.
 #
-# To run the script, you must have installed Python 3.10 or later.
+# To run the script, you must have installed Python 3.11 or later.
 #
 # Credentials can be supplied on the command line, from environment variables
 # (TABLEAU_SERVER, TABLEAU_SITE, TABLEAU_TOKEN_NAME, TABLEAU_TOKEN_VALUE,
