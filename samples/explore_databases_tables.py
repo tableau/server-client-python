@@ -25,6 +25,11 @@ import tableauserverclient as TSC
 
 from _shared import add_common_arguments, build_auth, resolve_credentials
 
+# Each database checked costs one sequential Metadata API request. 25 keeps the
+# worst case to a few seconds of requests while still passing over the databases
+# that have no tables on a typical site. Raise it with --max-databases.
+MAX_DATABASES_TO_CHECK = 25
+
 # databases.populate_tables is not enabled in TSC, so we use the Metadata API
 # to find which tables belong to a database, then read them over REST.
 DATABASE_TABLES_QUERY = """
@@ -46,16 +51,43 @@ def print_permissions(item):
 
 
 def get_table_refs(server, database):
-    """Return the {"luid", "name"} entries for the tables in a database, using the Metadata API."""
+    """Return ([{"luid", "name"}, ...], [error message, ...]) for a database, using the Metadata API."""
     try:
         result = server.metadata.query(DATABASE_TABLES_QUERY, {"luid": database.id})
     except TSC.ServerResponseError as e:
-        sys.exit(f"Metadata API request failed. Check that the Metadata API is enabled on this server: {e}")
-    if result.get("errors"):
-        print(f"\nMetadata API returned errors for database {database.name}: {result['errors']}")
+        sys.exit(
+            f"Metadata API request failed with HTTP error: {e}. If this is not an authentication problem, "
+            "check that the Metadata API is enabled on this server and that the token is valid."
+        )
+    errors = [
+        error.get("message", str(error)) if isinstance(error, dict) else str(error)
+        for error in (result.get("errors") or [])
+    ]
     databases_data = (result.get("data") or {}).get("databases") or []
+    first = databases_data[0] if databases_data else None
     # The Metadata API returns null for tables it could not resolve.
-    return (databases_data[0].get("tables") or []) if databases_data else []
+    return ((first or {}).get("tables") or []), errors
+
+
+def find_database_with_tables(server, databases, max_databases):
+    """Check databases in order until one has tables, or max_databases have been checked.
+
+    Returns (database, table_refs, checked, errored, error_messages). `database` is None when no
+    checked database has tables. `errored` counts the databases whose query returned errors.
+    """
+    error_messages = []
+    errored = 0
+    checked = 0
+    for database in databases[:max_databases]:
+        checked += 1
+        print(f"Checking database {database.name} ({checked} of {min(len(databases), max_databases)})...")
+        table_refs, errors = get_table_refs(server, database)
+        if errors:
+            errored += 1
+            error_messages.extend(message for message in errors if message not in error_messages)
+        if table_refs:
+            return database, table_refs, checked, errored, error_messages
+    return None, [], checked, errored, error_messages
 
 
 def main():
@@ -63,9 +95,17 @@ def main():
     add_common_arguments(parser)
     # Options specific to this sample
     parser.add_argument("--database-name", help="name of the database to explore (defaults to the first one found)")
+    parser.add_argument(
+        "--max-databases",
+        type=int,
+        default=MAX_DATABASES_TO_CHECK,
+        help=f"most databases to check when looking for one with tables (default: {MAX_DATABASES_TO_CHECK})",
+    )
     parser.add_argument("--permissions", help="also print database and table permissions", action="store_true")
 
     args = parser.parse_args()
+    if args.max_databases < 1:
+        parser.error("--max-databases must be at least 1")
 
     resolve_credentials(args)
     logging.basicConfig(level=getattr(logging, args.logging_level.upper()))
@@ -91,14 +131,24 @@ def main():
 
         # Without --database-name, use the first database that has tables so the
         # sample reaches the table, column and permission steps.
-        sample_database = matches[0]
-        table_refs = []
-        for candidate in matches:
-            table_refs = get_table_refs(server, candidate)
-            if table_refs:
-                sample_database = candidate
-                break
-        sample_database = server.databases.get_by_id(sample_database.id)
+        found, table_refs, checked, errored, error_messages = find_database_with_tables(
+            server, matches, args.max_databases
+        )
+        for message in error_messages:
+            print(f"Metadata API error: {message}", file=sys.stderr)
+        if not found:
+            if errored:
+                sys.exit(f"The Metadata API returned errors for {errored} of {checked} databases checked.")
+            if checked < len(matches):
+                hint = "a larger --max-databases to check more"
+                if not args.database_name:
+                    hint = f"--database-name to choose a database or {hint}"
+                print(
+                    f"\nChecked {checked} of {len(matches)} databases and none have tables; "
+                    f"{len(matches) - checked} were not checked. Pass {hint}."
+                )
+                return
+        sample_database = server.databases.get_by_id((found or matches[0]).id)
 
         print(f"\nDetails for database {sample_database.name}:")
         print(f"    id: {sample_database.id}")
@@ -118,7 +168,10 @@ def main():
         print([table_ref["name"] for table_ref in table_refs])
 
         if not table_refs:
-            print("\nNone of the databases checked have tables. Pass --database-name to choose a database.")
+            if args.database_name:
+                print(f"\nThe database named {args.database_name!r} has no tables.")
+            else:
+                print(f"\nNone of the {checked} databases checked have tables. Pass --database-name to choose one.")
             return
 
         sample_table = server.tables.get_by_id(table_refs[0]["luid"])
