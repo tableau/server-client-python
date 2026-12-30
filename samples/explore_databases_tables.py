@@ -148,6 +148,9 @@ def main():
                     f"{len(matches) - checked} were not checked. Pass {hint}."
                 )
                 return
+            if not args.database_name:
+                print(f"\nNone of the {checked} databases checked have tables. Pass --database-name to choose one.")
+                return
         sample_database = server.databases.get_by_id((found or matches[0]).id)
 
         print(f"\nDetails for database {sample_database.name}:")
@@ -168,10 +171,8 @@ def main():
         print([table_ref["name"] for table_ref in table_refs])
 
         if not table_refs:
-            if args.database_name:
-                print(f"\nThe database named {args.database_name!r} has no tables.")
-            else:
-                print(f"\nNone of the {checked} databases checked have tables. Pass --database-name to choose one.")
+            which = "The first database" if len(matches) > 1 else "The database"
+            print(f"\n{which} named {args.database_name!r} has no tables.")
             return
 
         sample_table = server.tables.get_by_id(table_refs[0]["luid"])
