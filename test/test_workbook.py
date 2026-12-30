@@ -12,6 +12,7 @@ import tableauserverclient as TSC
 from tableauserverclient.datetime_helpers import format_datetime, parse_datetime
 from tableauserverclient.models import UserItem, GroupItem, PermissionsRule
 from tableauserverclient.server.endpoint.exceptions import InternalServerError, UnsupportedAttributeError
+from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.request_factory import RequestFactory
 
 TEST_ASSET_DIR = Path(__file__).parent / "assets"
@@ -36,6 +37,7 @@ PUBLISH_ASYNC_XML = TEST_ASSET_DIR / "workbook_publish_async.xml"
 REFRESH_XML = TEST_ASSET_DIR / "workbook_refresh.xml"
 WORKBOOK_REFRESH_DUPLICATE_XML = TEST_ASSET_DIR / "workbook_refresh_duplicate.xml"
 REVISION_XML = TEST_ASSET_DIR / "workbook_revision.xml"
+REVISION_METADATA_XML = TEST_ASSET_DIR / "workbook_revision_metadata.xml"
 UPDATE_XML = TEST_ASSET_DIR / "workbook_update.xml"
 UPDATE_PERMISSIONS = TEST_ASSET_DIR / "workbook_update_permissions.xml"
 UPDATE_CONNECTIONS_XML = TEST_ASSET_DIR / "workbook_update_connections.xml"
@@ -338,6 +340,39 @@ def test_download_object(server: TSC.Server) -> None:
             )
             file_path = server.workbooks.download("1f951daf-4061-451a-9df1-69a8062664f2", filepath=file_object)
             assert isinstance(file_path, BytesIO)
+
+
+def test_download_uses_configured_chunk_size(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    # Regression guard: the shared DownloadableMixin._download_content path must
+    # stream with config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB, not the pre-fix
+    # 1024 bytes.
+    from tableauserverclient.config import BYTES_PER_MB, config
+
+    captured: list[int] = []
+    real_iter_content = None
+
+    def spy_iter_content(self, chunk_size=None, decode_unicode=False):
+        captured.append(chunk_size)
+        assert real_iter_content is not None
+        # Pass chunk_size / decode_unicode by name so a signature reorder in
+        # requests fails loudly here instead of silently binding to the wrong
+        # parameter.
+        return real_iter_content(self, chunk_size=chunk_size, decode_unicode=decode_unicode)
+
+    import requests
+
+    real_iter_content = requests.Response.iter_content
+    monkeypatch.setattr(requests.Response, "iter_content", spy_iter_content)
+
+    with requests_mock.mock() as m:
+        m.get(
+            server.workbooks.baseurl + "/1f951daf-4061-451a-9df1-69a8062664f2/content",
+            headers={"Content-Disposition": 'name="tableau_workbook"; filename="RESTAPISample.twbx"'},
+        )
+        server.workbooks.download("1f951daf-4061-451a-9df1-69a8062664f2", filepath=tmp_path)
+
+    assert captured, "iter_content was never invoked"
+    assert captured[0] == config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB
 
 
 def test_download_sanitizes_name(server: TSC.Server, tmp_path: Path) -> None:
@@ -650,6 +685,81 @@ def test_publish_description_in_request_xml(server: TSC.Server) -> None:
     assert re.search(b'description=\\"A great workbook\\"', request_body)
 
 
+def test_publish_sends_bridge_refresh_embedded_files(server: TSC.Server) -> None:
+    """The opt-in set on the WorkbookItem must reach the publish request body."""
+    server.version = "3.30"
+    response_xml = PUBLISH_XML.read_text()
+    with requests_mock.mock() as m:
+        m.post(server.workbooks.baseurl, text=response_xml)
+        new_workbook = TSC.WorkbookItem(
+            name="Sample",
+            show_tabs=False,
+            project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760",
+            bridge_refresh_embedded_files=True,
+        )
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        request_body = m._adapter.request_history[0]._request.body
+    assert re.search(rb'<workbook[^>]*bridgeRefreshEmbeddedFiles="true"', request_body)
+
+
+def test_publish_bridge_refresh_embedded_files_requires_rest_3_30(server: TSC.Server) -> None:
+    """Setting the opt-in against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_workbook = TSC.WorkbookItem(
+            name="Sample",
+            project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760",
+            bridge_refresh_embedded_files=False,
+        )
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        with pytest.raises(EndpointUnavailableError, match="bridge_refresh_embedded_files"):
+            server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        assert m.call_count == 0
+
+
+def test_publish_revision_notes_requires_rest_3_30(server: TSC.Server) -> None:
+    """Setting revision notes against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_workbook = TSC.WorkbookItem(
+            name="Sample",
+            project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760",
+            revision_notes="Q4 targets",
+        )
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        with pytest.raises(EndpointUnavailableError, match="revision_notes"):
+            server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        assert m.call_count == 0
+
+
+def test_publish_revision_notes_on_rest_3_30(server: TSC.Server) -> None:
+    """On 3.30 the version check passes and the notes reach the request body."""
+    server.version = "3.30"
+    with requests_mock.mock() as m:
+        m.post(server.workbooks.baseurl, text=PUBLISH_XML.read_text())
+        new_workbook = TSC.WorkbookItem(
+            name="Sample",
+            project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760",
+            revision_notes="Q4 targets",
+        )
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        assert b'revisionNotes="Q4 targets"' in m.last_request.body
+
+
+def test_publish_without_bridge_refresh_embedded_files_needs_no_version_check(server: TSC.Server) -> None:
+    """Leaving the opt-in unset must keep working on older REST versions."""
+    server.version = "3.29"
+    response_xml = PUBLISH_XML.read_text()
+    with requests_mock.mock() as m:
+        m.post(server.workbooks.baseurl, text=response_xml)
+        new_workbook = TSC.WorkbookItem(name="Sample", project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+        sample_workbook = os.path.join(TEST_ASSET_DIR, "SampleWB.twbx")
+        server.workbooks.publish(new_workbook, sample_workbook, server.PublishMode.CreateNew)
+        assert b"bridgeRefreshEmbeddedFiles" not in m._adapter.request_history[0]._request.body
+
+
 def test_publish_a_packaged_file_object(server: TSC.Server) -> None:
     response_xml = PUBLISH_XML.read_text()
     with requests_mock.mock() as m:
@@ -884,6 +994,45 @@ def test_publish_file_object_of_unknown_type_raises_exception(server: TSC.Server
             server.workbooks.publish(new_workbook, file_object, server.PublishMode.CreateNew)
 
 
+def test_publish_sends_encrypt_extracts_when_set(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    omitted = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert "encryptExtracts" not in fromstring(omitted).find("workbook").attrib
+
+    new_workbook.encrypt_extracts = True
+    encrypted = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert fromstring(encrypted).find("workbook").get("encryptExtracts") == "true"
+
+    new_workbook.encrypt_extracts = False
+    plain = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert fromstring(plain).find("workbook").get("encryptExtracts") == "false"
+
+    new_workbook.encrypt_extracts = None
+    cleared = RequestFactory.Workbook._generate_xml(new_workbook)
+    assert "encryptExtracts" not in fromstring(cleared).find("workbook").attrib
+
+    with pytest.raises(ValueError):
+        new_workbook.encrypt_extracts = "true"  # type: ignore[assignment]
+
+
+def test_publish_does_not_send_encrypt_extracts_read_from_the_server(server: TSC.Server) -> None:
+    response = """
+    <tsResponse xmlns="http://tableau.com/api">
+      <workbook id="wb-1" name="Sample" encryptExtracts="true">
+        <project id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760"/>
+      </workbook>
+    </tsResponse>
+    """
+    fetched = TSC.WorkbookItem.from_response(response, server.namespace)[0]
+    assert fetched.encrypt_extracts is True
+    omitted = RequestFactory.Workbook._generate_xml(fetched)
+    assert "encryptExtracts" not in fromstring(omitted).find("workbook").attrib
+
+    fetched.encrypt_extracts = False
+    chosen = RequestFactory.Workbook._generate_xml(fetched)
+    assert fromstring(chosen).find("workbook").get("encryptExtracts") == "false"
+
+
 def test_publish_multi_connection(server: TSC.Server) -> None:
     new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
     connection1 = TSC.ConnectionItem()
@@ -924,6 +1073,43 @@ def test_publish_multi_connection_flat(server: TSC.Server) -> None:
     assert connection_results[0].find("connectionCredentials").get("name", None) == "test"
     assert connection_results[1].get("serverAddress", None) == "pgsql.test.com"
     assert connection_results[1].find("connectionCredentials").get("password", None) == "secret"
+
+
+def test_publish_connection_password_without_a_name(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    named = TSC.ConnectionItem()
+    named.server_address = "sql.test.com"
+    named.connection_credentials = TSC.ConnectionCredentials(None, "secret", True)
+    unnamed = TSC.ConnectionItem()
+    unnamed.server_address = "sql.test.com"
+    unnamed.password = "secret"
+    unnamed.embed_password = True
+
+    for connection in (named, unnamed):
+        response = RequestFactory.Workbook._generate_xml(new_workbook, connections=[connection])
+        credentials = fromstring(response).find(".//connectionCredentials")
+        assert credentials is not None
+        assert "name" not in credentials.attrib
+        assert credentials.get("password") == "secret"
+        assert credentials.get("embed") == "true"
+
+    blank = TSC.ConnectionItem()
+    blank.server_address = "sql.test.com"
+    blank.connection_credentials = TSC.ConnectionCredentials("", "secret", True)
+    response = RequestFactory.Workbook._generate_xml(new_workbook, connections=[blank])
+    credentials = fromstring(response).find(".//connectionCredentials")
+    assert credentials is not None
+    assert credentials.get("name") == ""
+
+
+def test_publish_connection_credentials_require_a_password(server: TSC.Server) -> None:
+    new_workbook = TSC.WorkbookItem(name="Sample", show_tabs=False, project_id="ee8c6e70-43b6-11e6-af4f-f7b0d8e20760")
+    connection = TSC.ConnectionItem()
+    connection.server_address = "sql.test.com"
+    connection.connection_credentials = TSC.ConnectionCredentials("test", None, True)
+
+    with pytest.raises(ValueError, match="must have a password"):
+        RequestFactory.Workbook._generate_xml(new_workbook, connections=[connection])
 
 
 def test_synchronous_publish_timeout_error(server: TSC.Server) -> None:
@@ -1021,6 +1207,67 @@ def test_revisions(server: TSC.Server) -> None:
     assert "Cassie" == revisions[2].user_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revisions[2].user_id
 
+    assert "Initial publish" == revisions[0].notes
+    assert revisions[1].notes is None
+    assert 'Fixed "Profit & Loss" totals' == revisions[2].notes
+
+
+def test_get_revision_metadata(server: TSC.Server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.get(
+            f"{server.workbooks.baseurl}/{workbook.id}/revisions/3/metadata",
+            text=REVISION_METADATA_XML.read_text(),
+        )
+        revision = server.workbooks.get_revision_metadata(workbook, "3")
+
+    assert "3" == revision.revision_number
+    assert "Fixed the profit calculation" == revision.notes
+    assert "notes=Fixed the profit calculation" in repr(revision)
+    assert revision.current
+    assert not revision.deleted
+    assert "2026-11-02T09:15:00Z" == format_datetime(revision.created_at)
+    assert "Cassie" == revision.user_name
+    assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revision.user_id
+    assert workbook.id == revision.resource_id
+    assert "test" == revision.resource_name
+
+
+def test_get_revision_metadata_before_3_30(server: TSC.Server) -> None:
+    server.version = "3.29"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        with pytest.raises(EndpointUnavailableError):
+            server.workbooks.get_revision_metadata(workbook, "3")
+        assert not m.called
+
+
+def test_get_revision_metadata_missing_id(server: TSC.Server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+
+    with pytest.raises(TSC.MissingRequiredFieldError):
+        server.workbooks.get_revision_metadata(workbook, "3")
+
+
+def test_get_revision_metadata_empty_response(server: TSC.Server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.get(
+            f"{server.workbooks.baseurl}/{workbook.id}/revisions/3/metadata",
+            text='<tsResponse xmlns="http://tableau.com/api"><revisions /></tsResponse>',
+        )
+        with pytest.raises(ValueError, match="No revision found in response"):
+            server.workbooks.get_revision_metadata(workbook, "3")
+
 
 def test_delete_revision(server: TSC.Server) -> None:
     workbook = TSC.WorkbookItem("project", "test")
@@ -1029,6 +1276,19 @@ def test_delete_revision(server: TSC.Server) -> None:
     with requests_mock.mock() as m:
         m.delete(f"{server.workbooks.baseurl}/{workbook.id}/revisions/3")
         server.workbooks.delete_revision(workbook.id, "3")
+
+
+def test_update_revision_metadata(server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.patch(f"{server.workbooks.baseurl}/{workbook.id}/revisions/3/metadata", status_code=204)
+        server.workbooks.update_revision_metadata(workbook, "3", "Rolled back bad filter")
+
+    assert m.last_request.json() == {"notes": "Rolled back bad filter"}
+    assert m.last_request.headers["Content-Type"] == "application/json"
 
 
 def test_download_revision(server: TSC.Server) -> None:
@@ -1448,3 +1708,74 @@ def test_get_workbook_all_fields(server: TSC.Server) -> None:
     assert workbooks[2].owner.last_login == parse_datetime("2025-02-04T06:39:20Z")
     assert workbooks[2].owner.name == "bob@example.com"
     assert workbooks[2].owner.site_role == "SiteAdministratorCreator"
+
+
+WB_ID = "1f951daf-4061-451a-9df1-69a8062664f2"
+
+
+def _mock_default_download(m, server: TSC.Server, filename: str) -> None:
+    m.get(
+        server.workbooks.baseurl + f"/{WB_ID}/content",
+        headers={"Content-Disposition": f'name="tableau_workbook"; filename="{filename}"'},
+        content=b"new content",
+    )
+
+
+def test_download_default_name_strips_relative_path(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    monkeypatch.chdir(work_dir)
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "../x.twbx")
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(work_dir / "x.twbx")
+    assert not (tmp_path / "x.twbx").exists()
+
+
+def test_download_default_name_strips_absolute_path(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "elsewhere" / "abs.twbx"
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, target.as_posix())
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(tmp_path / "abs.twbx")
+    assert not target.exists()
+
+
+def test_download_default_name_does_not_overwrite(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    existing = tmp_path / "RESTAPISample.twbx"
+    existing.write_bytes(b"original")
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "RESTAPISample.twbx")
+        file_path = server.workbooks.download(WB_ID)
+    assert existing.read_bytes() == b"original"
+    assert file_path == str(tmp_path / "RESTAPISample (1).twbx")
+    assert Path(file_path).read_bytes() == b"new content"
+
+
+def test_download_default_name_replaces_unexpected_extension(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "sitecustomize.py")
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(tmp_path / "sitecustomize.twbx")
+    assert not (tmp_path / "sitecustomize.py").exists()
+
+
+def test_download_default_name_drops_leading_dots(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, ".env")
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(tmp_path / "env.twbx")
+
+
+def test_download_explicit_filepath_still_overwrites(server: TSC.Server, tmp_path: Path) -> None:
+    target = tmp_path / "out.twbx"
+    target.write_bytes(b"original")
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "RESTAPISample.twbx")
+        file_path = server.workbooks.download(WB_ID, filepath=str(tmp_path / "out"))
+    assert file_path == str(target)
+    assert target.read_bytes() == b"new content"
