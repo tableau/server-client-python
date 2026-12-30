@@ -14,6 +14,7 @@ import tableauserverclient as TSC
 from tableauserverclient import ConnectionItem
 from tableauserverclient.datetime_helpers import format_datetime, parse_datetime
 from tableauserverclient.server.endpoint.exceptions import InternalServerError
+from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server.endpoint.fileuploads_endpoint import Fileuploads
 from tableauserverclient.server.request_factory import RequestFactory
 
@@ -31,6 +32,7 @@ PUBLISH_XML = TEST_ASSET_DIR / "datasource_publish.xml"
 PUBLISH_XML_ASYNC = TEST_ASSET_DIR / "datasource_publish_async.xml"
 REFRESH_XML = TEST_ASSET_DIR / "datasource_refresh.xml"
 REVISION_XML = TEST_ASSET_DIR / "datasource_revision.xml"
+REVISION_METADATA_XML = TEST_ASSET_DIR / "datasource_revision_metadata.xml"
 UPDATE_XML = TEST_ASSET_DIR / "datasource_update.xml"
 UPDATE_HYPER_DATA_XML = TEST_ASSET_DIR / "datasource_data_update.xml"
 UPDATE_CONNECTION_XML = TEST_ASSET_DIR / "datasource_connection_update.xml"
@@ -554,6 +556,17 @@ def test_publish(server) -> None:
     assert "ee8c6e70-43b6-11e6-af4f-f7b0d8e20760" == new_datasource.project_id
     assert "default" == new_datasource.project_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == new_datasource.owner_id
+
+
+def test_publish_revision_notes_requires_rest_3_30(server) -> None:
+    """Setting revision notes against an older REST version raises before any request is made."""
+    server.version = "3.29"
+    with requests_mock.mock() as m:
+        new_datasource = TSC.DatasourceItem("ee8c6e70-43b6-11e6-af4f-f7b0d8e20760", "SampleDS")
+        new_datasource.revision_notes = "Q4 targets"
+        with pytest.raises(EndpointUnavailableError, match="revision_notes"):
+            server.datasources.publish(new_datasource, TEST_ASSET_DIR / "SampleDS.tds", server.PublishMode.CreateNew)
+        assert m.call_count == 0
 
 
 def test_publish_a_non_packaged_file_object(server) -> None:
@@ -1085,6 +1098,101 @@ def test_revisions(server) -> None:
     assert "Cassie" == revisions[2].user_name
     assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revisions[2].user_id
 
+    assert "Initial publish" == revisions[0].notes
+    assert revisions[1].notes is None
+    assert 'Fixed "Profit & Loss" totals' == revisions[2].notes
+
+
+def test_get_revision_metadata(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.get(
+            f"{server.datasources.baseurl}/{datasource.id}/revisions/3/metadata",
+            text=REVISION_METADATA_XML.read_text(),
+        )
+        revision = server.datasources.get_revision_metadata(datasource, "3")
+
+    assert "3" == revision.revision_number
+    assert "Added the region column" == revision.notes
+    assert revision.current
+    assert not revision.deleted
+    assert "2026-11-02T09:15:00Z" == format_datetime(revision.created_at)
+    assert "Cassie" == revision.user_name
+    assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revision.user_id
+    assert datasource.id == revision.resource_id
+    assert "test" == revision.resource_name
+
+
+def test_get_revision_metadata_minimal_response(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+    response = (
+        '<tsResponse xmlns="http://tableau.com/api"><revisions>'
+        '<revision revisionNumber="3" notes="Added the region column">'
+        '<publisher id="5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" name="Cassie"/>'
+        "</revision></revisions></tsResponse>"
+    )
+
+    with requests_mock.mock() as m:
+        m.get(f"{server.datasources.baseurl}/{datasource.id}/revisions/3/metadata", text=response)
+        revision = server.datasources.get_revision_metadata(datasource, "3")
+
+    assert "3" == revision.revision_number
+    assert "Added the region column" == revision.notes
+    assert "Cassie" == revision.user_name
+    assert "5de011f8-5aa9-4d5b-b991-f462c8dd6bb7" == revision.user_id
+    assert revision.created_at is None
+    assert revision.current is False
+    assert revision.deleted is False
+
+
+def test_get_revision_metadata_before_3_30(server) -> None:
+    server.version = "3.29"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        with pytest.raises(EndpointUnavailableError):
+            server.datasources.get_revision_metadata(datasource, "3")
+        assert not m.called
+
+
+def test_get_revision_metadata_missing_id(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+
+    with pytest.raises(TSC.MissingRequiredFieldError):
+        server.datasources.get_revision_metadata(datasource, "3")
+
+
+def test_get_revision_metadata_missing_revision_number(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        with pytest.raises(ValueError, match="Revision number undefined"):
+            server.datasources.get_revision_metadata(datasource, None)
+        assert not m.called
+
+
+def test_get_revision_metadata_empty_response(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.get(
+            f"{server.datasources.baseurl}/{datasource.id}/revisions/3/metadata",
+            text='<tsResponse xmlns="http://tableau.com/api"><revisions /></tsResponse>',
+        )
+        with pytest.raises(ValueError, match="No revision found in response"):
+            server.datasources.get_revision_metadata(datasource, "3")
+
 
 def test_delete_revision(server) -> None:
     datasource = TSC.DatasourceItem("project", "test")
@@ -1093,6 +1201,19 @@ def test_delete_revision(server) -> None:
     with requests_mock.mock() as m:
         m.delete(f"{server.datasources.baseurl}/{datasource.id}/revisions/3")
         server.datasources.delete_revision(datasource.id, "3")
+
+
+def test_update_revision_metadata(server) -> None:
+    server.version = "3.30"
+    datasource = TSC.DatasourceItem("project", "test")
+    datasource._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.patch(f"{server.datasources.baseurl}/{datasource.id}/revisions/3/metadata", status_code=204)
+        server.datasources.update_revision_metadata(datasource, "3", "")
+
+    assert m.last_request.json() == {"notes": ""}
+    assert m.last_request.headers["Content-Type"] == "application/json"
 
 
 def test_download_revision(server) -> None:
@@ -1204,3 +1325,18 @@ def test_get_datasource_no_owner(server: TSC.Server) -> None:
     datasource = datasources[0]
     assert datasource.owner is None
     assert datasource.project is None
+
+
+def test_download_default_name_replaces_unexpected_extension(server, tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    existing = tmp_path / "evil.tdsx"
+    existing.write_bytes(b"original")
+    with requests_mock.mock() as m:
+        m.get(
+            server.datasources.baseurl + "/9dbd2263-16b5-46e1-9c43-a76bb8ab65fb/content",
+            headers={"Content-Disposition": 'name="tableau_datasource"; filename="..\\evil.bat"'},
+        )
+        file_path = server.datasources.download("9dbd2263-16b5-46e1-9c43-a76bb8ab65fb")
+    assert file_path == str(tmp_path / "evil (1).tdsx")
+    assert existing.read_bytes() == b"original"
+    assert not (tmp_path / "evil.bat").exists()

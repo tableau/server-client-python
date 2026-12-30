@@ -218,6 +218,9 @@ class DatasourceRequest:
         if datasource_item.description is not None:
             datasource_element.attrib["description"] = datasource_item.description
 
+        if datasource_item.revision_notes is not None:
+            datasource_element.attrib["revisionNotes"] = datasource_item.revision_notes
+
         if connection_credentials is not None and connections is not None:
             raise RuntimeError("You cannot set both `connections` and `connection_credentials`")
 
@@ -700,7 +703,7 @@ class SiteRequest:
         """Whether this API version accepts the site attribute.
 
         A request with no server, or a ``Server`` whose version is still the
-        constructor default, keeps every attribute. The default ``"2.4"`` is
+        constructor default, keeps every attribute. The default ``"3.0"`` is
         not a detected server version. Assigning ``server.version`` or calling
         ``use_server_version()`` turns the gate on.
 
@@ -1124,6 +1127,9 @@ class WorkbookRequest:
         if workbook_item.description is not None:
             workbook_element.attrib["description"] = workbook_item.description
 
+        if workbook_item.revision_notes is not None:
+            workbook_element.attrib["revisionNotes"] = workbook_item.revision_notes
+
         if workbook_item.hidden_views is not None:
             views_element = ET.SubElement(workbook_element, "views")
             for view_name in workbook_item.hidden_views:
@@ -1133,6 +1139,11 @@ class WorkbookRequest:
             workbook_element.attrib["thumbnailsUserId"] = workbook_item.thumbnails_user_id
         elif workbook_item.thumbnails_group_id is not None:
             workbook_element.attrib["thumbnailsGroupId"] = workbook_item.thumbnails_group_id
+
+        if workbook_item.bridge_refresh_embedded_files is not None:
+            workbook_element.attrib["bridgeRefreshEmbeddedFiles"] = str(
+                workbook_item.bridge_refresh_embedded_files
+            ).lower()
 
         return ET.tostring(xml_request)
 
@@ -1488,10 +1499,10 @@ class WebhookRequest:
             raise ValueError(f"Name must be provided for {webhook_item}")
 
         source = ET.SubElement(webhook, "webhook-source")
-        if isinstance(webhook_item._event, str):
-            ET.SubElement(source, webhook_item._event)
+        if isinstance(webhook_item.event_tag, str):
+            ET.SubElement(source, webhook_item.event_tag)
         else:
-            raise ValueError(f"_event for Webhook must be provided. {webhook_item}")
+            raise ValueError(f"event for Webhook must be provided. {webhook_item}")
 
         destination = ET.SubElement(webhook, "webhook-destination")
         post = ET.SubElement(destination, "webhook-destination-http")
@@ -1500,6 +1511,47 @@ class WebhookRequest:
             post.attrib["url"] = webhook_item.url
         else:
             raise ValueError(f"URL must be provided on {webhook_item}")
+
+        return ET.tostring(xml_request)
+
+    @_tsrequest_wrapped
+    def update_req(self, xml_request: ET.Element, webhook_item: "WebhookItem") -> bytes:
+        # Reject a no-op update up front. Without at least one updatable
+        # attribute set the payload is <tsRequest><webhook/></tsRequest>,
+        # which the server rejects with a generic 400 that gives the caller
+        # no idea what happened. Raise here with an actionable message.
+        if (
+            webhook_item.name is None
+            and webhook_item.is_enabled is None
+            and webhook_item.event_tag is None
+            and webhook_item.url is None
+        ):
+            raise ValueError(
+                "WebhookItem has no updatable fields set; "
+                "at least one of name, is_enabled, event, or url must be provided."
+            )
+
+        webhook = ET.SubElement(xml_request, "webhook")
+        if webhook_item.name is not None:
+            if not isinstance(webhook_item.name, str):
+                raise ValueError(f"Name must be a string on {webhook_item}")
+            webhook.attrib["name"] = webhook_item.name
+        if webhook_item.is_enabled is not None:
+            webhook.attrib["isEnabled"] = str(webhook_item.is_enabled).lower()
+
+        if webhook_item.event_tag is not None:
+            if not isinstance(webhook_item.event_tag, str):
+                raise ValueError(f"event for Webhook must be a string on {webhook_item}")
+            source = ET.SubElement(webhook, "webhook-source")
+            ET.SubElement(source, webhook_item.event_tag)
+
+        if webhook_item.url is not None:
+            if not isinstance(webhook_item.url, str):
+                raise ValueError(f"URL must be a string on {webhook_item}")
+            destination = ET.SubElement(webhook, "webhook-destination")
+            post = ET.SubElement(destination, "webhook-destination-http")
+            post.attrib["method"] = "POST"
+            post.attrib["url"] = webhook_item.url
 
         return ET.tostring(xml_request)
 
