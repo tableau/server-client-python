@@ -301,6 +301,15 @@ class Endpoint:
                 raise
 
     def log_response_safely(self, server_response: "Response") -> str:
+        """Return a string that is safe to write to a log for a server response.
+
+        An octet-stream response is described by its type only. A text response is decoded and passed through
+        helpers.strings.redact_xml, so credentials are masked. Any other response is described by its content type.
+
+        This is a supported helper for debugging and for callers such as tabcmd. _make_request does not call it,
+        because it reads the whole body: do not call it on a response requested with stream=True. To log full
+        responses while debugging, uncomment the line in _make_request that calls it.
+        """
         # Checking the content type header prevents eager evaluation of streaming requests.
         content_type = server_response.headers.get("Content-Type")
 
