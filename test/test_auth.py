@@ -320,11 +320,12 @@ def test_revoke_all_server_admin_tokens(server: TSC.Server) -> None:
         response_xml = f.read().decode("utf-8")
     with requests_mock.mock() as m:
         m.post(baseurl + "/signin", text=response_xml)
-        m.post(baseurl + "/revokeAllServerAdminTokens", text="")
+        m.delete(baseurl + "/serverAdminAccessTokens", status_code=204)
         tableau_auth = TSC.TableauAuth("testuser", "password")
         server.auth.sign_in(tableau_auth)
         server.auth.revoke_all_server_admin_tokens()
 
+    assert m.last_request.method == "DELETE"
     assert "eIX6mvFsqyansa4KqEI1UwOpS8ggRs2l" == server.auth_token
     assert "6b7179ba-b82b-4f0f-91ed-812074ac5da6" == server.site_id
     assert "Samples" == server.site_url
