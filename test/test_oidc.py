@@ -1,6 +1,7 @@
 import requests_mock
 from pathlib import Path
 
+from defusedxml.ElementTree import fromstring
 import pytest
 
 import tableauserverclient as TSC
@@ -10,6 +11,20 @@ OIDC_GET = assets / "oidc_get.xml"
 OIDC_GET_BY_ID = assets / "oidc_get_by_id.xml"
 OIDC_UPDATE = assets / "oidc_update.xml"
 OIDC_CREATE = assets / "oidc_create.xml"
+
+# The attributes for the values that test_oidc_update and test_oidc_create set
+REQUEST_ATTRIBUTES = {
+    "idpConfigurationName": "GoogleOIDC",
+    "enabled": "true",
+    "clientId": "ICcGeDt3XHwzZ1D0nCZt",
+    "clientSecret": "omit",
+    "authorizationEndpoint": "https://myidp.com/oauth2/v1/authorize",
+    "tokenEndpoint": "https://myidp.com/oauth2/v1/token",
+    "userinfoEndpoint": "https://myidp.com/oauth2/v1/userinfo",
+    "jwksUri": "https://myidp.com/oauth2/v1/keys",
+    "allowEmbeddedAuthentication": "false",
+    "useFullName": "false",
+}
 
 
 @pytest.fixture(scope="function")
@@ -25,10 +40,16 @@ def server():
     return server
 
 
+def request_attributes(body: bytes) -> dict[str, str]:
+    element = fromstring(body).find("siteOIDCConfiguration")
+    assert element is not None
+    return dict(element.attrib)
+
+
 def test_oidc_get_by_id(server: TSC.Server) -> None:
     luid = "6561daa3-20e8-407f-ba09-709b178c0b4a"
     with requests_mock.mock() as m:
-        m.get(f"{server.oidc.baseurl}/{luid}", text=OIDC_GET.read_text())
+        m.get(f"{server.oidc.baseurl}?idpConfigurationId={luid}", text=OIDC_GET.read_text())
         oidc = server.oidc.get_by_id(luid)
 
     assert oidc.enabled is True
@@ -85,9 +106,10 @@ def test_oidc_update(server: TSC.Server) -> None:
     oidc.jwks_uri = "https://myidp.com/oauth2/v1/keys"
 
     with requests_mock.mock() as m:
-        m.put(f"{server.oidc.baseurl}/{luid}", text=OIDC_UPDATE.read_text())
+        m.put(server.oidc.baseurl, text=OIDC_UPDATE.read_text())
         oidc = server.oidc.update(oidc)
 
+    assert request_attributes(m.last_request.body) == {"idpConfigurationId": luid, **REQUEST_ATTRIBUTES}
     assert oidc.enabled is True
     assert (
         oidc.test_login_url
@@ -132,6 +154,7 @@ def test_oidc_create(server: TSC.Server) -> None:
         m.put(server.oidc.baseurl, text=OIDC_CREATE.read_text())
         oidc = server.oidc.create(oidc)
 
+    assert request_attributes(m.last_request.body) == REQUEST_ATTRIBUTES
     assert oidc.enabled is True
     assert (
         oidc.test_login_url
@@ -157,3 +180,18 @@ def test_oidc_create(server: TSC.Server) -> None:
     assert oidc.first_name_mapping == "given_name"
     assert oidc.last_name_mapping == "family_name"
     assert oidc.full_name_mapping == "name"
+
+
+def test_oidc_update_sends_all_fetched_values(server: TSC.Server) -> None:
+    """Partial updates are not supported, so a value that is left out would be lost."""
+    luid = "78c985b4-5494-4436-bcee-f595e287ba4a"
+    with requests_mock.mock() as m:
+        m.get(f"{server.oidc.baseurl}?idpConfigurationId={luid}", text=OIDC_GET.read_text())
+        m.put(server.oidc.baseurl, text=OIDC_UPDATE.read_text())
+        server.oidc.update(server.oidc.get_by_id(luid))
+
+    fetched = fromstring(OIDC_GET.read_text()).find("{http://tableau.com/api}siteOIDCConfiguration")
+    assert fetched is not None
+    read_only = {"testLoginUrl", "knownProviderAlias"}
+    expected = {name: value for name, value in fetched.attrib.items() if name not in read_only}
+    assert request_attributes(m.last_request.body) == expected

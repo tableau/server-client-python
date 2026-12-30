@@ -65,7 +65,7 @@ class OIDC(Endpoint):
             The OIDC configuration for the specified site.
         """
         target = getattr(id, "idp_configuration_id", id)
-        url = f"{self.baseurl}/{target}"
+        url = f"{self.baseurl}?idpConfigurationId={target}"
         response = self.get_request(url)
         return SiteOIDCConfiguration.from_response(response.content, self.parent_srv.namespace)
 
@@ -144,14 +144,17 @@ class OIDC(Endpoint):
         Parameters
         ----------
         config : SiteOIDCConfiguration
-            The OIDC configuration to update. Must have the id attribute set.
+            The OIDC configuration to update. Set idp_configuration_id to choose
+            the configuration. Without it, Tableau updates the initial one.
+            Partial updates are not supported, so all needed attributes must be
+            set.
 
         Returns
         -------
         SiteOIDCConfiguration
             The updated OIDC configuration.
         """
-        url = f"{self.baseurl}/{config.idp_configuration_id}"
+        url = self.baseurl
         update_req = RequestFactory.OIDC.update_req(config)
         response = self.put_request(url, update_req)
         return SiteOIDCConfiguration.from_response(response.content, self.parent_srv.namespace)
