@@ -7,6 +7,7 @@ workbooks.get, etc.) through a `requests_mock` transport, so they exercise
 the same code path production traffic takes -- not the helper in isolation.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -328,6 +329,18 @@ def test_http_to_https_upgrade_rebuilds_the_stored_address(stored: str, location
         m.post(location, text=_sign_in_xml())
         s.auth.sign_in(TSC.TableauAuth("u", "p"))
     assert s._server_address == expected
+
+
+def test_http_to_https_upgrade_log_omits_user_info(caplog: pytest.LogCaptureFixture) -> None:
+    s = TSC.Server("http://user:secretpw@test", False)
+    location = "https://test/api/3.6/auth/signin"
+    with caplog.at_level(logging.INFO, logger="TSC"), requests_mock.mock() as m:
+        m.post(s.auth.baseurl + "/signin", status_code=301, headers={"Location": location})
+        m.post(location, text=_sign_in_xml())
+        s.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert s._server_address == "https://user:secretpw@test"
+    messages = [record.getMessage() for record in caplog.records if "updated server address" in record.getMessage()]
+    assert messages == ["Server redirected to HTTPS; updated server address to https://test"]
 
 
 def test_http_to_https_upgrade_does_not_promote_to_different_host_with_port(server: TSC.Server) -> None:

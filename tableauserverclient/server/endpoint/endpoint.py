@@ -92,6 +92,12 @@ def _https_address(stored: ParseResult, target: ParseResult) -> str:
     return urlunparse(stored._replace(scheme="https", netloc=netloc))
 
 
+def _without_user_info(address: str) -> str:
+    # The address with any user:password@ removed, for log messages.
+    parsed = urlparse(address)
+    return urlunparse(parsed._replace(netloc=parsed.netloc.rpartition("@")[2]))
+
+
 class Endpoint:
     def __init__(self, parent_srv: "Server"):
         self.parent_srv = parent_srv
@@ -282,7 +288,9 @@ class Endpoint:
                     ):
                         new_address = _https_address(old_parsed, next_parsed)
                         self.parent_srv._server_address = new_address
-                        logger.info(f"Server redirected to HTTPS; updated server address to {new_address}")
+                        logger.info(
+                            f"Server redirected to HTTPS; updated server address to {_without_user_info(new_address)}"
+                        )
             # The request `parameters` (headers, body, cookies) are forwarded to
             # the redirect target unchanged, whether or not it is the same host.
             # Two cases carry credentials:
