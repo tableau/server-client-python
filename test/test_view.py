@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import requests
 import requests_mock
 
 import tableauserverclient as TSC
@@ -328,6 +329,88 @@ def test_populate_csv_default_maxage(server: TSC.Server) -> None:
         assert response == csv_file
 
 
+def test_stream_content_uses_configured_chunk_size(server: TSC.Server, monkeypatch) -> None:
+    # Regression guard: the shared DownloadableMixin._stream_content path must
+    # stream with config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB, not the pre-fix
+    # 1024 bytes.
+    from tableauserverclient.config import BYTES_PER_MB, config
+
+    captured: list[int] = []
+    real_iter_content = None
+
+    def spy_iter_content(self, chunk_size=None, decode_unicode=False):
+        captured.append(chunk_size)
+        assert real_iter_content is not None
+        # Pass chunk_size / decode_unicode by name so a signature reorder in
+        # requests fails loudly here instead of silently binding to the wrong
+        # parameter.
+        return real_iter_content(self, chunk_size=chunk_size, decode_unicode=decode_unicode)
+
+    import requests
+
+    real_iter_content = requests.Response.iter_content
+    monkeypatch.setattr(requests.Response, "iter_content", spy_iter_content)
+
+    response = POPULATE_CSV.read_bytes()
+    with requests_mock.mock() as m:
+        m.get(server.views.baseurl + "/d79634e1-6063-4ec9-95ff-50acbf609ff5/data", content=response)
+        single_view = TSC.ViewItem()
+        single_view._id = "d79634e1-6063-4ec9-95ff-50acbf609ff5"
+        server.views.populate_csv(single_view)
+        # Materialize the iterator so iter_content is actually invoked.
+        b"".join(single_view.csv)
+
+    assert captured, "iter_content was never invoked"
+    assert captured[0] == config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB
+
+
+def test_populate_csv_does_not_buffer_body_before_streaming(server: TSC.Server, monkeypatch) -> None:
+    # A text/csv response has an encoding, so logging it used to read Response.content and buffer the whole
+    # body before the first chunk was yielded.
+    content_reads: list[int] = []
+    real_content = requests.Response.content
+
+    def spy_content(self):
+        content_reads.append(1)
+        return real_content.fget(self)
+
+    monkeypatch.setattr(requests.Response, "content", property(spy_content))
+
+    response = POPULATE_CSV.read_bytes()
+    with requests_mock.mock() as m:
+        m.get(
+            server.views.baseurl + "/d79634e1-6063-4ec9-95ff-50acbf609ff5/data",
+            content=response,
+            headers={"Content-Type": "text/csv; charset=utf-8"},
+        )
+        single_view = TSC.ViewItem()
+        single_view._id = "d79634e1-6063-4ec9-95ff-50acbf609ff5"
+        server.views.populate_csv(single_view)
+        # The request is sent when the generator starts, so read the first chunk before checking.
+        chunks = iter(single_view.csv)
+        first_chunk = next(chunks)
+        assert content_reads == []
+        assert first_chunk + b"".join(chunks) == response
+
+
+def test_download_chunk_size_clamps_zero(monkeypatch) -> None:
+    # TSC_DOWNLOAD_CHUNK_SIZE_MB=0 would cause requests.iter_content to read the
+    # entire response as a single chunk (defeating the streaming behavior); make
+    # sure the config clamps to the 1 MB default instead.
+    from tableauserverclient.config import config
+
+    monkeypatch.setenv("TSC_DOWNLOAD_CHUNK_SIZE_MB", "0")
+    assert config.DOWNLOAD_CHUNK_SIZE_MB == 1
+
+
+def test_download_chunk_size_rejects_non_numeric(monkeypatch) -> None:
+    # Non-numeric env values must not crash the download path; fall back to 1 MB.
+    from tableauserverclient.config import config
+
+    monkeypatch.setenv("TSC_DOWNLOAD_CHUNK_SIZE_MB", "abc")
+    assert config.DOWNLOAD_CHUNK_SIZE_MB == 1
+
+
 def test_populate_image_missing_id(server: TSC.Server) -> None:
     single_view = TSC.ViewItem()
     single_view._id = None
@@ -582,3 +665,74 @@ def test_delete_view(server: TSC.Server, view: TSC.ViewItem | str) -> None:
         server.views.delete(view)
         assert m.called
         assert m.call_count == 1
+
+
+def _overview() -> TSC.ViewItem:
+    view = TSC.ViewItem()
+    view._content_url = "Superstore/sheets/Overview"
+    view._view_url_name = "Overview"
+    return view
+
+
+def test_embed_code_uses_the_legacy_share_snippet_before_2021_4(server: TSC.Server) -> None:
+    server._site_url = "Samples"
+    server.version = "3.2"
+    code = server.views.embed_code(_overview())
+    assert "javascripts/api/viz_v1.js" in code
+    assert "value='Superstore/Overview'" in code
+    assert "value='/t/Samples'" in code
+    assert "tableau.embedding" not in code
+
+
+def test_embed_code_uses_the_legacy_snippet_on_2021_3(server: TSC.Server) -> None:
+    server._site_url = ""
+    server.version = "3.13"
+    code = server.views.embed_code(_overview())
+    assert "javascripts/api/viz_v1.js" in code
+    assert "tableau.embedding" not in code
+
+
+def test_embed_code_uses_embedding_api_v3(server: TSC.Server) -> None:
+    server._site_url = ""
+    server.version = "3.14"
+    code = server.views.embed_code(_overview())
+    assert 'src="http://test/javascripts/api/tableau.embedding.3.latest.min.js"' in code
+    assert 'src="http://test/views/Superstore/Overview"' in code
+    assert "<tableau-viz" in code
+
+
+def test_embed_code_includes_the_site(server: TSC.Server) -> None:
+    server._site_url = "Samples"
+    server.version = "3.22"
+    code = server.views.embed_code(_overview())
+    assert 'src="http://test/t/Samples/views/Superstore/Overview"' in code
+
+
+def test_embed_code_requires_a_signed_in_site_and_a_content_url(server: TSC.Server) -> None:
+    with pytest.raises(TSC.NotSignedInError):
+        server.views.embed_code(_overview())
+
+    server._site_url = "Samples"
+    missing = TSC.ViewItem()
+    with pytest.raises(TSC.MissingRequiredFieldError):
+        server.views.embed_code(missing)
+    missing._content_url = "Superstore"
+    with pytest.raises(TSC.MissingRequiredFieldError):
+        server.views.embed_code(missing)
+
+
+def test_embed_code_escapes_names(server: TSC.Server) -> None:
+    server._site_url = "A&B"
+    server.version = "3.13"
+    view = TSC.ViewItem()
+    view._content_url = "Rock&Roll/sheets/O'Hare"
+    view._view_url_name = "O'Hare"
+    legacy = server.views.embed_code(view)
+    assert "value='/t/A&amp;B'" in legacy
+    assert "value='Rock&amp;Roll/O&#x27;Hare'" in legacy
+
+    server.version = "3.14"
+    modern = server.views.embed_code(view)
+    assert "/t/A%26B/views/Rock%26Roll/O%27Hare" in modern
+    assert "A&B" not in modern
+    assert "O'Hare" not in modern

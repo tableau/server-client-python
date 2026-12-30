@@ -77,6 +77,21 @@ def test_binary_log_truncated(server: TSC.Server) -> None:
     assert log.find("[Truncated File Contents]") > 0
 
 
+def test_streamed_response_log_does_not_read_content(server: TSC.Server) -> None:
+    class FakeResponse:
+        headers = {"Content-Type": "text/csv; charset=utf-8"}
+        encoding = "utf-8"
+        status_code = 200
+
+        @property
+        def content(self) -> bytes:
+            raise AssertionError("content must not be read for a streamed response")
+
+    endpoint = Endpoint(server)
+    log = endpoint.log_response_safely(FakeResponse(), stream=True)  # type: ignore
+    assert log == "Content type `text/csv; charset=utf-8`"
+
+
 def test_set_user_agent_from_options_headers(server: TSC.Server) -> None:
     params = {"User-Agent": "1", "headers": {"User-Agent": "2"}}
     result = Endpoint.set_user_agent(params)
