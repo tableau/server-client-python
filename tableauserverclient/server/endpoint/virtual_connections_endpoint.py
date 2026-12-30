@@ -64,6 +64,13 @@ def _require_id(virtual_connection: "VirtualConnectionItem | str") -> str:
     return vconn_id
 
 
+def _require_item_id(virtual_connection: "VirtualConnectionItem") -> str:
+    """Return the id of a virtual connection item, or raise ValueError for an id string, None or a missing id."""
+    if not isinstance(virtual_connection, VirtualConnectionItem):
+        raise ValueError(f"Expected a VirtualConnectionItem, got {type(virtual_connection).__name__}.")
+    return _require_id(virtual_connection)
+
+
 class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
     """Access virtual connection resources on Tableau Server.
 
@@ -138,7 +145,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> for conn in vc.connections:
         ...     print(conn.id, conn.server_address)
         """
-        _require_id(virtual_connection)
+        _require_item_id(virtual_connection)
 
         def _connection_fetcher():
             return Pager(partial(self._get_virtual_database_connections, virtual_connection))
@@ -478,7 +485,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> for rule in vc.permissions:
         ...     print(rule)
         """
-        _require_id(virtual_connection)
+        _require_item_id(virtual_connection)
         self._permissions.populate(virtual_connection)
 
     @api(version="3.22")
@@ -513,7 +520,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         ... )
         >>> server.virtual_connections.add_permissions(vc, [permission])
         """
-        _require_id(virtual_connection)
+        _require_item_id(virtual_connection)
         return self._permissions.update(virtual_connection, rules)
 
     @api(version="3.22")
@@ -542,7 +549,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         --------
         >>> server.virtual_connections.delete_permission(vc, permission_rule)
         """
-        _require_id(virtual_connection)
+        _require_item_id(virtual_connection)
         return self._permissions.delete(virtual_connection, permission_rule)
 
     @api(version="3.23")
@@ -627,7 +634,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> vc.tags.discard('stale')
         >>> server.virtual_connections.update_tags(vc)
         """
-        _require_id(virtual_connection)
+        _require_item_id(virtual_connection)
         if getattr(virtual_connection, "_initial_tags", None) is None:
             raise ValueError(
                 "The tags on this virtual connection were not fetched from the server, so changes cannot be "

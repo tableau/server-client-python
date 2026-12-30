@@ -512,6 +512,12 @@ class TestGuardedMethodsRequireId:
                 call(server.virtual_connections, None, perm_rule)
             assert m.call_count == 0
 
+    def test_id_string_raises_value_error(self, server: TSC.Server, perm_rule, call) -> None:
+        with requests_mock.mock() as m:
+            with pytest.raises(ValueError, match="Expected a VirtualConnectionItem, got str"):
+                call(server.virtual_connections, "21778de4-b7b9-44bc-a599-1506a2639ace", perm_rule)
+            assert m.call_count == 0
+
 
 def test_populate_connections_without_id_does_not_install_fetcher(server: TSC.Server) -> None:
     vconn = VirtualConnectionItem("vconn")
