@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import requests
 import requests_mock
 
 import tableauserverclient as TSC
@@ -361,6 +362,35 @@ def test_stream_content_uses_configured_chunk_size(server: TSC.Server, monkeypat
 
     assert captured, "iter_content was never invoked"
     assert captured[0] == config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB
+
+
+def test_populate_csv_does_not_buffer_body_before_streaming(server: TSC.Server, monkeypatch) -> None:
+    # A text/csv response has an encoding, so logging it used to read Response.content and buffer the whole
+    # body before the first chunk was yielded.
+    content_reads: list[int] = []
+    real_content = requests.Response.content
+
+    def spy_content(self):
+        content_reads.append(1)
+        return real_content.fget(self)
+
+    monkeypatch.setattr(requests.Response, "content", property(spy_content))
+
+    response = POPULATE_CSV.read_bytes()
+    with requests_mock.mock() as m:
+        m.get(
+            server.views.baseurl + "/d79634e1-6063-4ec9-95ff-50acbf609ff5/data",
+            content=response,
+            headers={"Content-Type": "text/csv; charset=utf-8"},
+        )
+        single_view = TSC.ViewItem()
+        single_view._id = "d79634e1-6063-4ec9-95ff-50acbf609ff5"
+        server.views.populate_csv(single_view)
+        # The request is sent when the generator starts, so read the first chunk before checking.
+        chunks = iter(single_view.csv)
+        first_chunk = next(chunks)
+        assert content_reads == []
+        assert first_chunk + b"".join(chunks) == response
 
 
 def test_download_chunk_size_clamps_zero(monkeypatch) -> None:
