@@ -3,14 +3,18 @@
 # to read database and table assets. It explores the read-only
 # functions that the Server API supports on databases and tables.
 #
-# With no flags set, this sample will query all databases, pick one
-# database and print its details, list the tables in that database,
-# then populate and list the columns of one table. Adding the
-# --permissions flag also prints the permissions on the database
+# With no flags set, this sample will query all databases, pick the
+# first database that has tables and print its details, list the tables
+# in that database, then populate and list the columns of one table.
+# Pass --database-name to explore a specific database instead. Adding
+# the --permissions flag also prints the permissions on the database
 # and table.
 #
 # Databases and tables are external assets. Your site must be
 # licensed with Data Management for the server to return them.
+# The sample also finds a database's tables with the Metadata API
+# (server.metadata.query), so the Metadata API must be enabled on
+# your server.
 ####
 
 import argparse
@@ -39,6 +43,19 @@ query tablesInDatabase($luid: String) {
 def print_permissions(item):
     for rule in item.permissions:
         print(f"    {rule.grantee.tag_name} {rule.grantee.id}: {rule.capabilities}")
+
+
+def get_table_refs(server, database):
+    """Return the {"luid", "name"} entries for the tables in a database, using the Metadata API."""
+    try:
+        result = server.metadata.query(DATABASE_TABLES_QUERY, {"luid": database.id})
+    except TSC.ServerResponseError as e:
+        sys.exit(f"Metadata API request failed. Check that the Metadata API is enabled on this server: {e}")
+    if result.get("errors"):
+        print(f"\nMetadata API returned errors for database {database.name}: {result['errors']}")
+    databases_data = (result.get("data") or {}).get("databases") or []
+    # The Metadata API returns null for tables it could not resolve.
+    return (databases_data[0].get("tables") or []) if databases_data else []
 
 
 def main():
@@ -72,7 +89,17 @@ def main():
             print("\nNo databases found.")
             return
 
-        sample_database = server.databases.get_by_id(matches[0].id)
+        # Without --database-name, use the first database that has tables so the
+        # sample reaches the table, column and permission steps.
+        sample_database = matches[0]
+        table_refs = []
+        for candidate in matches:
+            table_refs = get_table_refs(server, candidate)
+            if table_refs:
+                sample_database = candidate
+                break
+        sample_database = server.databases.get_by_id(sample_database.id)
+
         print(f"\nDetails for database {sample_database.name}:")
         print(f"    id: {sample_database.id}")
         print(f"    connection type: {sample_database.connection_type}")
@@ -87,18 +114,11 @@ def main():
             print(f"\nPermissions for database {sample_database.name}:")
             print_permissions(sample_database)
 
-        result = server.metadata.query(DATABASE_TABLES_QUERY, {"luid": sample_database.id})
-        databases_data = (result.get("data") or {}).get("databases") or []
-        if result.get("errors"):
-            print(f"\nMetadata API returned errors: {result['errors']}")
-            if not databases_data:
-                return
-        # The Metadata API returns null for tables it could not resolve.
-        table_refs = (databases_data[0].get("tables") or []) if databases_data else []
         print(f"\nThere are {len(table_refs)} tables in database {sample_database.name}: ")
         print([table_ref["name"] for table_ref in table_refs])
 
         if not table_refs:
+            print("\nNone of the databases checked have tables. Pass --database-name to choose a database.")
             return
 
         sample_table = server.tables.get_by_id(table_refs[0]["luid"])

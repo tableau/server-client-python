@@ -145,3 +145,20 @@ def test_delete(server):
 def test_column_item_remote_type_defaults_to_none() -> None:
     column = TSC.ColumnItem("name")
     assert column.remote_type is None
+
+
+def test_column_item_from_response_parses_remote_type() -> None:
+    response_xml = (
+        '<tsResponse xmlns="http://tableau.com/api">'
+        "<columns>"
+        '<column id="c1" name="with_type" description="d" remoteType="VARCHAR"/>'
+        '<column id="c2" name="without_type"/>'
+        "</columns>"
+        "</tsResponse>"
+    )
+
+    columns = TSC.ColumnItem.from_response(response_xml.encode(), {"t": "http://tableau.com/api"})
+
+    assert [column.name for column in columns] == ["with_type", "without_type"]
+    assert columns[0].remote_type == "VARCHAR"
+    assert columns[1].remote_type is None
