@@ -67,9 +67,14 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install from Test PyPI
+        shell: bash
         run: |
           pip install --index-url https://test.pypi.org/simple/ --no-deps tableauserverclient
-          pip install tableauserverclient
+          # Pin the dependency install to the Test PyPI version. An unsatisfiable dependency
+          # would otherwise let pip fall back to an older release from PyPI and pass.
+          version=$(python -c "from importlib.metadata import version; print(version('tableauserverclient'))")
+          pip install "tableauserverclient==$version"
+          pip check
       - name: Smoke test
         run: |
           python -c "import tableauserverclient as TSC; server = TSC.Server('http://example.com', use_server_version=False)"
