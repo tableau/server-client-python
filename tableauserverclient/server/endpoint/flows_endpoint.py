@@ -33,7 +33,7 @@ ALLOWED_FILE_EXTENSIONS = ["tfl", "tflx"]
 
 from tableauserverclient.helpers.logging import logger
 
-from tableauserverclient.types import FilePath, FileObjectR, FileObjectW, PathOrFileR, PathOrFileW, AddResponse
+from tableauserverclient.types import PathOrFileR, PathOrFileW, AddResponse
 
 if TYPE_CHECKING:
     from tableauserverclient.models import DQWItem

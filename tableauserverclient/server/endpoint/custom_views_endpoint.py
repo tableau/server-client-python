@@ -32,7 +32,7 @@ Delete a custom view
 update the name or owner of a custom view.
 """
 
-from tableauserverclient.types import FilePath, FileObject, FileObjectR, FileObjectW, PathOrFileR, PathOrFileW
+from tableauserverclient.types import PathOrFileR, PathOrFileW
 
 io_types_r = (io.BufferedReader, io.BytesIO)
 io_types_w = (io.BufferedWriter, io.BytesIO)

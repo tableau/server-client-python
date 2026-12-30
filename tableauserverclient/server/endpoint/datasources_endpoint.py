@@ -11,16 +11,10 @@ from tableauserverclient.models.dqw_item import DQWItem
 from tableauserverclient.server.query import QuerySet
 from tableauserverclient.types import (
     FilePath,
-    FileObject,
-    FileObjectR,
     FileObjectW,
-    PathOrFile,
     PathOrFileR,
     PathOrFileW,
     HyperAction,
-    HyperActionCondition,
-    HyperActionRow,
-    HyperActionTable,
     AddResponse,
 )
 

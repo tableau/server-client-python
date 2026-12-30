@@ -1,11 +1,11 @@
 import io
 import os
 from collections import namedtuple
-from typing import BinaryIO, Literal, Protocol, TypedDict, runtime_checkable
+from typing import Literal, Protocol, TypedDict, runtime_checkable
 
 # File path and object type aliases used across publish/download methods
 FilePath = str | os.PathLike[str]
-FileObject = BinaryIO
+FileObject = io.BufferedReader | io.BytesIO
 FileObjectR = io.BufferedReader | io.BytesIO
 FileObjectW = io.BufferedWriter | io.BytesIO
 PathOrFile = FilePath | FileObject

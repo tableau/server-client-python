@@ -38,11 +38,8 @@ from collections.abc import Iterable, Sequence
 
 from tableauserverclient.types import (
     FilePath,
-    FileObject,
-    FileObjectR,
     FileObjectW,
     PathOrFileR,
-    PathOrFileW,
     AddResponse,
 )
 
