@@ -31,8 +31,10 @@ import argparse
 import getpass
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 import tableauserverclient as TSC
 
@@ -265,3 +267,27 @@ def build_auth(args: argparse.Namespace) -> TSC.TableauAuth | TSC.PersonalAccess
         "--token-name/--token-value, --username/--password, or set the "
         "corresponding env vars."
     )
+
+
+def find_by_name_or_id(kind: str, value: str, candidates: Iterable[Any]) -> Any:
+    """Return the one candidate whose id or name equals value, or exit with a message."""
+    matches = [c for c in candidates if value in (c.id, c.name)]
+    if not matches:
+        raise SystemExit(f"No {kind} with name or id {value!r} found.")
+    if len(matches) > 1:
+        raise SystemExit(f"{len(matches)} {kind}s match {value!r}; use the id instead.")
+    return matches[0]
+
+
+def find_pool(server: TSC.Server, value: str) -> TSC.BridgePoolItem:
+    """Return the one Bridge pool whose id or name equals value."""
+    return find_by_name_or_id("pool", value, server.bridge_pools.get())
+
+
+@contextmanager
+def exit_on_server_error() -> Iterator[None]:
+    """Turn a ServerResponseError into a one-line message and exit status 1, instead of a traceback."""
+    try:
+        yield
+    except TSC.ServerResponseError as error:
+        raise SystemExit(f"Server error {error.code}: {error.summary}: {error.detail}") from None

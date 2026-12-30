@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api">
+  <bridgeDomain>
+    <domain name="abc.test.com" status="BLOCKED" poolId="BLOCKED" />
+    <domain name="*.myco.lan" status="ALLOWED" poolId="185da21c-1598-4b2f-9137-fa632e935bf1" />
+  </bridgeDomain>
+</tsResponse>

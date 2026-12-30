@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api">
+  <bridgeClient id="c1111111-2222-3333-4444-555555555555" name="Bridge-Client-1" status="ONLINE" version="2026.3.1" poolId="ebae40a5-d7e4-4214-b3d5-b0715c627b71" assignedToDefaultPool="false" unassigned="false" lastStatusConnectedTime="2026-10-01T12:30:00Z" ownerName="Alice" ownerEmail="alice@example.com" />
+</tsResponse>

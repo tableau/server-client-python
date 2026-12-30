@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<tsResponse xmlns="http://tableau.com/api">
+  <routingRule id="aa11bb22-cc33-dd44-ee55-ff6677889900" domain="blocked.example.com" isBlocked="true" />
+</tsResponse>
