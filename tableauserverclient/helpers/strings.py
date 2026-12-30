@@ -15,6 +15,8 @@ _CREDENTIAL_ELEMENTS = {"credentials", "connectionCredentials"}
 _SAFE_CREDENTIAL_ATTRIBUTES = {"name", "personalAccessTokenName", "isUat", "embed", "oAuth", "id"}
 
 # Outside credential elements, attributes and elements whose names contain one of these are replaced.
+# "key" is deliberately broad: it also redacts harmless names such as auth federation key ids. An over-redacted debug log
+# is better than a leaked credential.
 _SENSITIVE_NAME_PARTS = ("password", "passphrase", "secret", "token", "jwt", "authorization", "key", "cookie")
 
 
