@@ -100,21 +100,8 @@ def _without_user_info(address: str) -> str:
     return urlunparse(parsed._replace(netloc=parsed.netloc.rpartition("@")[2]))
 
 
-_DEFAULT_PORTS = {"http": 80, "https": 443}
 _CREDENTIAL_HEADERS = {TABLEAU_AUTH_HEADER, "authorization", "cookie"}
 _CREDENTIAL_PARAMETERS = ("cookies", "auth")
-
-
-def _same_host(current_url: str, next_url: str) -> bool:
-    current = urlparse(current_url)
-    next_ = urlparse(next_url)
-    if (current.hostname or "").lower() != (next_.hostname or "").lower():
-        return False
-    if current.scheme != next_.scheme:
-        # http -> https on the same hostname, matching the server address promotion
-        # in Endpoint._follow_redirect_if_any
-        return True
-    return (current.port or _DEFAULT_PORTS.get(current.scheme)) == (next_.port or _DEFAULT_PORTS.get(next_.scheme))
 
 
 def _host_and_port(url: str) -> str:
@@ -196,8 +183,10 @@ class Endpoint:
         the per-request parameters. Build the prepared request directly instead (Request.prepare
         does not consult the session) and hand it to Session.send. The session's adapters,
         proxies, verify and cert settings still apply; its auth, cookie jar and credential
-        headers are not used, and the session is not modified. Non-credential session headers
-        (for example Accept) are kept.
+        headers are not used. Non-credential session headers (for example Accept) are kept.
+        Session.send stores the response's cookies in the session cookie jar, so the jar can
+        gain the other host's cookies; those cookies are not sent back to the original host.
+        Session-level params and hooks are not applied on this path (TSC uses neither).
         """
         session = getattr(method, "__self__", None)
         if not isinstance(session, requests.Session):
@@ -391,7 +380,15 @@ class Endpoint:
             # cookies and auth options, session.auth, session.headers and the session
             # cookie jar) are only sent while the redirect stays on the same host.
             # Once a hop leaves it, every later hop of the chain is sent without them.
-            if not left_original_host and not _same_host(current_url, next_url):
+            # The decision is requests' own Session.should_strip_auth: it strips on a
+            # hostname, port or scheme change, except http:80 -> https:443. So a
+            # same-host redirect to or from a non-standard port (http://h:8080 ->
+            # https://h, http://h -> https://h:8443) stops sending session credentials,
+            # even though the server address promotion above still happens and later
+            # requests use the new address.
+            # The two checks are separate on purpose: the promotion above only moves
+            # an http address to its https form, while should_strip_auth gates credentials.
+            if not left_original_host and self.parent_srv.session.should_strip_auth(current_url, next_url):
                 logger.warning(
                     f"Following redirect from host {_host_and_port(current_url)} to a different host "
                     f"{_host_and_port(next_url)}; not sending session credentials"

@@ -615,6 +615,73 @@ def test_same_host_redirect_still_sends_session_credentials() -> None:
     assert "Authorization" in seen[0].headers
 
 
+# The credential decision is requests' Session.should_strip_auth: credentials are kept for a redirect
+# on the same hostname and port, and for http:80 -> https:443. A same-host redirect to or from a
+# non-standard port stops sending them, even though the http -> https server address promotion
+# still happens.
+@pytest.mark.parametrize(
+    "stored, location",
+    [
+        ("http://test", "https://test/wb"),
+        ("http://test:80", "https://test:443/wb"),
+        ("http://test", "https://test:443/wb"),
+        ("http://test:80", "https://test/wb"),
+        ("https://test", "https://test/wb2"),
+        ("http://test:8080", "http://test:8080/wb2"),
+    ],
+)
+def test_same_host_standard_port_redirect_keeps_session_credentials(stored: str, location: str) -> None:
+    s = _server_with_session_credentials()
+    s._server_address = stored
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": location})
+        m.get(location, text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert set(_credentials_on(seen[0])) == {"authorization", "x-tableau-auth", "cookie"}
+
+
+@pytest.mark.parametrize(
+    "stored, location",
+    [
+        ("http://test:8080", "https://test/wb"),
+        ("http://test", "https://test:8443/wb"),
+        ("http://test:8080", "https://test:8443/wb"),
+        ("http://test:8080", "http://test:9090/wb"),
+        ("https://test:8443", "https://test/wb"),
+        ("https://test", "https://test:8443/wb"),
+    ],
+)
+def test_same_host_port_change_drops_session_credentials(stored: str, location: str) -> None:
+    s = _server_with_session_credentials()
+    s._server_address = stored
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": location})
+        m.get(location, text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert _credentials_on(seen[0]) == {}
+
+
+def test_same_host_http_to_https_on_non_standard_port_promotes_address_but_drops_credentials() -> None:
+    s = _server_with_session_credentials()
+    s._server_address = "http://test:8080"
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": "https://test/wb"})
+        m.get("https://test/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert _credentials_on(seen[0]) == {}
+    assert s._server_address == "https://test"
+    # later requests use the promoted address and send credentials to it
+    later: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, text=_capture_into(later, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert later[0].url.startswith("https://test/")
+    assert later[0].headers["x-tableau-auth"] == "auth-token"
+
+
 def test_cross_host_redirect_does_not_modify_the_session() -> None:
     s = _server_with_session_credentials()
     session = s.session
