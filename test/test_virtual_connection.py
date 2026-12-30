@@ -1,4 +1,5 @@
 import json
+import warnings
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
@@ -390,26 +391,133 @@ def test_item_without_id_raises_before_request(server: TSC.Server, call) -> None
         assert m.call_count == 0
 
 
-def test_legacy_permission_keywords_still_work(server: TSC.Server) -> None:
+@pytest.fixture
+def vc_with_id() -> VirtualConnectionItem:
     vc = TSC.VirtualConnectionItem("test")
     vc._id = "21778de4-b7b9-44bc-a599-1506a2639ace"
+    return vc
+
+
+@pytest.fixture
+def perm_rule() -> TSC.PermissionsRule:
     bob = TSC.UserItem.as_reference("7c37ee24-c4b1-42b6-a154-eaeab7ee330a")
-    rule = TSC.PermissionsRule(bob, {"Write": "Allow"})
+    return TSC.PermissionsRule(bob, {"Write": "Allow"})
+
+
+def _mock_permissions(m, server: TSC.Server, vc: VirtualConnectionItem) -> None:
     perms_url = server.virtual_connections.baseurl + f"/{vc.id}/permissions"
+    m.put(perms_url, text=ADD_PERMISSIONS.read_text())
+    m.get(perms_url, text=ADD_PERMISSIONS.read_text())
+    m.delete(requests_mock.ANY, status_code=204)
+
+
+# (method name, old keyword -> argument key, new keyword -> argument key)
+LEGACY_CALLS = [
+    ("populate_permissions", {"item": "vc"}, {"virtual_connection": "vc"}),
+    ("add_permissions", {"resource": "vc"}, {"virtual_connection": "vc"}),
+    (
+        "delete_permission",
+        {"item": "vc", "capability_item": "rule"},
+        {"virtual_connection": "vc", "permission_rule": "rule"},
+    ),
+]
+
+
+def _kwargs(spec: dict, vc, rule) -> dict:
+    values = {"vc": vc, "rule": rule}
+    out = {key: values[val] for key, val in spec.items()}
+    return out
+
+
+@pytest.mark.parametrize("method, old, new", LEGACY_CALLS, ids=[c[0] for c in LEGACY_CALLS])
+def test_legacy_permission_keywords_still_work(server: TSC.Server, vc_with_id, perm_rule, method, old, new) -> None:
+    extra = {"rules": [perm_rule]} if method == "add_permissions" else {}
     with requests_mock.mock() as m:
-        m.put(perms_url, text=ADD_PERMISSIONS.read_text())
-        m.get(perms_url, text=ADD_PERMISSIONS.read_text())
-        m.delete(requests_mock.ANY, status_code=204)
-        with pytest.warns(DeprecationWarning, match="'resource' is deprecated") as w:
-            server.virtual_connections.add_permissions(resource=vc, rules=[rule])
-        assert w[0].filename == __file__
-        with pytest.warns(DeprecationWarning, match="'item' is deprecated"):
-            server.virtual_connections.populate_permissions(item=vc)
-        assert vc.permissions
-        with pytest.warns(DeprecationWarning):
-            server.virtual_connections.delete_permission(item=vc, capability_item=rule)
-        with pytest.raises(TypeError):
-            server.virtual_connections.add_permissions(virtual_connection=vc, resource=vc, rules=[rule])
+        _mock_permissions(m, server, vc_with_id)
+        with pytest.warns(DeprecationWarning, match="is deprecated") as w:
+            getattr(server.virtual_connections, method)(**_kwargs(old, vc_with_id, perm_rule), **extra)
+        assert len(w) == len(old)
+        assert all(rec.filename == __file__ for rec in w)
+        if method == "populate_permissions":
+            assert vc_with_id.permissions
+        else:
+            assert m.call_count == 1
+
+
+@pytest.mark.parametrize("method, old, new", LEGACY_CALLS, ids=[c[0] for c in LEGACY_CALLS])
+def test_new_permission_keywords_do_not_warn(server: TSC.Server, vc_with_id, perm_rule, method, old, new) -> None:
+    extra = {"rules": [perm_rule]} if method == "add_permissions" else {}
+    with requests_mock.mock() as m:
+        _mock_permissions(m, server, vc_with_id)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            getattr(server.virtual_connections, method)(**_kwargs(new, vc_with_id, perm_rule), **extra)
+
+
+@pytest.mark.parametrize("method, old, new", LEGACY_CALLS, ids=[c[0] for c in LEGACY_CALLS])
+def test_old_and_new_permission_keyword_together_raise_type_error(
+    server: TSC.Server, vc_with_id, perm_rule, method, old, new
+) -> None:
+    extra = {"rules": [perm_rule]} if method == "add_permissions" else {}
+    if method == "delete_permission":
+        extra = {"permission_rule": perm_rule}
+    with requests_mock.mock() as m:
+        with pytest.raises(TypeError, match="got both"):
+            getattr(server.virtual_connections, method)(
+                virtual_connection=vc_with_id, **{next(iter(old)): vc_with_id}, **extra
+            )
+        assert m.call_count == 0
+
+
+@pytest.mark.parametrize(
+    "kwargs_names, deprecated_count",
+    [
+        ({"item": "vc", "permission_rule": "rule"}, 1),
+        ({"virtual_connection": "vc", "capability_item": "rule"}, 1),
+        ({"item": "vc", "capability_item": "rule"}, 2),
+    ],
+)
+def test_delete_permission_mixed_old_and_new_keywords(
+    server: TSC.Server, vc_with_id, perm_rule, kwargs_names, deprecated_count
+) -> None:
+    with requests_mock.mock() as m:
+        _mock_permissions(m, server, vc_with_id)
+        with pytest.warns(DeprecationWarning) as w:
+            server.virtual_connections.delete_permission(**_kwargs(kwargs_names, vc_with_id, perm_rule))
+        assert len(w) == deprecated_count
+        assert all(rec.filename == __file__ for rec in w)
+        assert m.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda ep, vc, rule: ep.populate_connections(vc),
+        lambda ep, vc, rule: ep.populate_permissions(vc),
+        lambda ep, vc, rule: ep.add_permissions(vc, [rule]),
+        lambda ep, vc, rule: ep.delete_permission(vc, rule),
+    ],
+    ids=["populate_connections", "populate_permissions", "add_permissions", "delete_permission"],
+)
+class TestGuardedMethodsRequireId:
+    def test_item_without_id_raises_before_request(self, server: TSC.Server, perm_rule, call) -> None:
+        with requests_mock.mock() as m:
+            with pytest.raises(ValueError, match="no id"):
+                call(server.virtual_connections, VirtualConnectionItem("vconn"), perm_rule)
+            assert m.call_count == 0
+
+    def test_none_raises_value_error(self, server: TSC.Server, perm_rule, call) -> None:
+        with requests_mock.mock() as m:
+            with pytest.raises(ValueError, match="VirtualConnectionItem"):
+                call(server.virtual_connections, None, perm_rule)
+            assert m.call_count == 0
+
+
+def test_populate_connections_without_id_does_not_install_fetcher(server: TSC.Server) -> None:
+    vconn = VirtualConnectionItem("vconn")
+    with pytest.raises(ValueError, match="no id"):
+        server.virtual_connections.populate_connections(vconn)
+    assert vconn._connections is None
 
 
 def test_add_permissions(server: TSC.Server) -> None:

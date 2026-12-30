@@ -53,7 +53,12 @@ def _legacy_keywords(**renames: str) -> Callable[[F], F]:
 
 def _require_id(virtual_connection: "VirtualConnectionItem | str") -> str:
     """Return the id of a virtual connection item or id string, or raise ValueError."""
-    vconn_id = virtual_connection if isinstance(virtual_connection, str) else virtual_connection.id
+    if isinstance(virtual_connection, str):
+        vconn_id: str | None = virtual_connection
+    elif isinstance(virtual_connection, VirtualConnectionItem):
+        vconn_id = virtual_connection.id
+    else:
+        raise ValueError(f"Expected a VirtualConnectionItem or id string, got {type(virtual_connection).__name__}.")
     if not vconn_id:
         raise ValueError("VirtualConnectionItem has no id; fetch it via get() first.")
     return vconn_id
@@ -133,6 +138,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> for conn in vc.connections:
         ...     print(conn.id, conn.server_address)
         """
+        _require_id(virtual_connection)
 
         def _connection_fetcher():
             return Pager(partial(self._get_virtual_database_connections, virtual_connection))
@@ -472,6 +478,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> for rule in vc.permissions:
         ...     print(rule)
         """
+        _require_id(virtual_connection)
         self._permissions.populate(virtual_connection)
 
     @api(version="3.22")
@@ -506,6 +513,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         ... )
         >>> server.virtual_connections.add_permissions(vc, [permission])
         """
+        _require_id(virtual_connection)
         return self._permissions.update(virtual_connection, rules)
 
     @api(version="3.22")
@@ -534,6 +542,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         --------
         >>> server.virtual_connections.delete_permission(vc, permission_rule)
         """
+        _require_id(virtual_connection)
         return self._permissions.delete(virtual_connection, permission_rule)
 
     @api(version="3.23")
