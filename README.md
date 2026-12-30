@@ -9,7 +9,9 @@ Use the Tableau Server Client (TSC) library to increase your productivity as you
 * Create users and groups.
 * Query projects, sites, and more.
 
-This repository contains Python source code for the library and sample files showing how to use it. As of October 2026, support for Python 3.9 has been dropped; support for older versions of Python aims to match https://devguide.python.org/versions/
+This repository contains Python source code for the library and sample files showing how to use it.
+
+TSC requires Python 3.11 or later. We aim to support the [Python versions maintained by the Python core team](https://devguide.python.org/versions/).
 
 To see sample code that works directly with the REST API (in Java, Python, or Postman), visit the [REST API Samples](https://github.com/tableau/rest-api-samples) repo.
 

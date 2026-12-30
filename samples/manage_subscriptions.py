@@ -21,7 +21,7 @@
 #   # Delete an existing subscription.
 #   python samples/manage_subscriptions.py delete --id <subscription_id>
 #
-# To run the script, you must have installed Python 3.10 or later.
+# To run the script, you must have installed Python 3.11 or later.
 ####
 
 import argparse

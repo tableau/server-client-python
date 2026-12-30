@@ -342,6 +342,39 @@ def test_download_object(server: TSC.Server) -> None:
             assert isinstance(file_path, BytesIO)
 
 
+def test_download_uses_configured_chunk_size(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    # Regression guard: the shared DownloadableMixin._download_content path must
+    # stream with config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB, not the pre-fix
+    # 1024 bytes.
+    from tableauserverclient.config import BYTES_PER_MB, config
+
+    captured: list[int] = []
+    real_iter_content = None
+
+    def spy_iter_content(self, chunk_size=None, decode_unicode=False):
+        captured.append(chunk_size)
+        assert real_iter_content is not None
+        # Pass chunk_size / decode_unicode by name so a signature reorder in
+        # requests fails loudly here instead of silently binding to the wrong
+        # parameter.
+        return real_iter_content(self, chunk_size=chunk_size, decode_unicode=decode_unicode)
+
+    import requests
+
+    real_iter_content = requests.Response.iter_content
+    monkeypatch.setattr(requests.Response, "iter_content", spy_iter_content)
+
+    with requests_mock.mock() as m:
+        m.get(
+            server.workbooks.baseurl + "/1f951daf-4061-451a-9df1-69a8062664f2/content",
+            headers={"Content-Disposition": 'name="tableau_workbook"; filename="RESTAPISample.twbx"'},
+        )
+        server.workbooks.download("1f951daf-4061-451a-9df1-69a8062664f2", filepath=tmp_path)
+
+    assert captured, "iter_content was never invoked"
+    assert captured[0] == config.DOWNLOAD_CHUNK_SIZE_MB * BYTES_PER_MB
+
+
 def test_download_sanitizes_name(server: TSC.Server, tmp_path: Path) -> None:
     filename = "Name,With,Commas.twbx"
     disposition = f'name="tableau_workbook"; filename="{filename}"'
@@ -1245,6 +1278,19 @@ def test_delete_revision(server: TSC.Server) -> None:
         server.workbooks.delete_revision(workbook.id, "3")
 
 
+def test_update_revision_metadata(server) -> None:
+    server.version = "3.30"
+    workbook = TSC.WorkbookItem("project", "test")
+    workbook._id = "06b944d2-959d-4604-9305-12323c95e70e"
+
+    with requests_mock.mock() as m:
+        m.patch(f"{server.workbooks.baseurl}/{workbook.id}/revisions/3/metadata", status_code=204)
+        server.workbooks.update_revision_metadata(workbook, "3", "Rolled back bad filter")
+
+    assert m.last_request.json() == {"notes": "Rolled back bad filter"}
+    assert m.last_request.headers["Content-Type"] == "application/json"
+
+
 def test_download_revision(server: TSC.Server) -> None:
     with requests_mock.mock() as m, tempfile.TemporaryDirectory() as td:
         m.get(
@@ -1662,3 +1708,74 @@ def test_get_workbook_all_fields(server: TSC.Server) -> None:
     assert workbooks[2].owner.last_login == parse_datetime("2025-02-04T06:39:20Z")
     assert workbooks[2].owner.name == "bob@example.com"
     assert workbooks[2].owner.site_role == "SiteAdministratorCreator"
+
+
+WB_ID = "1f951daf-4061-451a-9df1-69a8062664f2"
+
+
+def _mock_default_download(m, server: TSC.Server, filename: str) -> None:
+    m.get(
+        server.workbooks.baseurl + f"/{WB_ID}/content",
+        headers={"Content-Disposition": f'name="tableau_workbook"; filename="{filename}"'},
+        content=b"new content",
+    )
+
+
+def test_download_default_name_strips_relative_path(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    monkeypatch.chdir(work_dir)
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "../x.twbx")
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(work_dir / "x.twbx")
+    assert not (tmp_path / "x.twbx").exists()
+
+
+def test_download_default_name_strips_absolute_path(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "elsewhere" / "abs.twbx"
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, target.as_posix())
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(tmp_path / "abs.twbx")
+    assert not target.exists()
+
+
+def test_download_default_name_does_not_overwrite(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    existing = tmp_path / "RESTAPISample.twbx"
+    existing.write_bytes(b"original")
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "RESTAPISample.twbx")
+        file_path = server.workbooks.download(WB_ID)
+    assert existing.read_bytes() == b"original"
+    assert file_path == str(tmp_path / "RESTAPISample (1).twbx")
+    assert Path(file_path).read_bytes() == b"new content"
+
+
+def test_download_default_name_replaces_unexpected_extension(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "sitecustomize.py")
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(tmp_path / "sitecustomize.twbx")
+    assert not (tmp_path / "sitecustomize.py").exists()
+
+
+def test_download_default_name_drops_leading_dots(server: TSC.Server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, ".env")
+        file_path = server.workbooks.download(WB_ID)
+    assert file_path == str(tmp_path / "env.twbx")
+
+
+def test_download_explicit_filepath_still_overwrites(server: TSC.Server, tmp_path: Path) -> None:
+    target = tmp_path / "out.twbx"
+    target.write_bytes(b"original")
+    with requests_mock.mock() as m:
+        _mock_default_download(m, server, "RESTAPISample.twbx")
+        file_path = server.workbooks.download(WB_ID, filepath=str(tmp_path / "out"))
+    assert file_path == str(target)
+    assert target.read_bytes() == b"new content"

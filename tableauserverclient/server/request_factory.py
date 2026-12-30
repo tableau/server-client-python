@@ -703,7 +703,7 @@ class SiteRequest:
         """Whether this API version accepts the site attribute.
 
         A request with no server, or a ``Server`` whose version is still the
-        constructor default, keeps every attribute. The default ``"2.4"`` is
+        constructor default, keeps every attribute. The default ``"3.0"`` is
         not a detected server version. Assigning ``server.version`` or calling
         ``use_server_version()`` turns the gate on.
 

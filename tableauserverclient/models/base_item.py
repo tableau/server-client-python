@@ -88,7 +88,8 @@ class ContentItem(OwnedItem, TaggableItem, Protocol):
     """Extended interface for publishable content items.
 
     Composes OwnedItem (carries ``owner_id``), TaggableItem (carries ``tags``),
-    and adds server-assigned timestamps.  Structurally satisfied by
+    and adds server-assigned timestamps, declared read-only because most item classes
+    expose them as properties without setters.  Structurally satisfied by
     WorkbookItem, DatasourceItem, ViewItem, FlowItem, and MetricItem.
 
     No concrete class needs to explicitly inherit from ContentItem.  Protocol
@@ -98,5 +99,8 @@ class ContentItem(OwnedItem, TaggableItem, Protocol):
     subclassed by a class that implements them as read-only properties.
     """
 
-    created_at: datetime.datetime | None
-    updated_at: datetime.datetime | None
+    @property
+    def created_at(self) -> datetime.datetime | None: ...
+
+    @property
+    def updated_at(self) -> datetime.datetime | None: ...
