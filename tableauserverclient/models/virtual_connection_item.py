@@ -29,12 +29,13 @@ class VirtualConnectionItem:
         self.owner_id: str | None = None
         self.content: dict[str, dict] | None = None
         self.certification_note: str | None = None
-        # Tags on virtual connections are populated by the server on List and
-        # Get responses since Tableau Server 2026.2 / Cloud April 2026
-        # (REST API 3.30). Callers on earlier server versions will see these
-        # as empty sets; add_tags / delete_tags still work.
+        # Tags are parsed from List and Get responses that carry a <tags>
+        # element (REST API 3.30). ``_initial_tags`` stays None until a
+        # response supplies that element, so update_tags can tell "no tags
+        # on the server" apart from "tags were never fetched".
+        # add_tags / delete_tags work without it.
         self.tags: set[str] = set()
-        self._initial_tags: set[str] = set()
+        self._initial_tags: set[str] | None = None
 
     def __str__(self) -> str:
         return f"{self.__class__.__qualname__}(name={self.name})"
@@ -46,14 +47,11 @@ class VirtualConnectionItem:
         self._permissions = permissions
 
     def _stamp_id_from_request(self, vconn_id: str) -> None:
-        """Populate ``_id`` from the request path when the server response
-        omits it. Workaround for an internal server-side ticket: the
-        response builder for ``GET /virtualConnections/{id}`` does not
-        emit an ``id`` attribute on the ``<virtualConnection>`` element,
-        so downstream calls that need ``self.id`` (add_tags, delete_tags,
-        update_tags, add_permissions, ...) would fail without this
-        backfill. Remove once the server-side fix ships.
-        """
+        """Set ``_id`` from the request path when the response omits it."""
+        # The Get Virtual Connection response has no ``id`` attribute on the
+        # <virtualConnection> element, so calls that need ``self.id``
+        # (add_tags, delete_tags, update_tags, add_permissions, ...) would
+        # fail without this backfill.
         if self._id is None:
             self._id = vconn_id
 
@@ -92,7 +90,7 @@ class VirtualConnectionItem:
         v_conn.project_id = p.get("id", None) if ((p := xml.find(".//t:project[@id]", ns)) is not None) else None
         v_conn.owner_id = o.get("id", None) if ((o := xml.find(".//t:owner[@id]", ns)) is not None) else None
         v_conn.content = json.loads(c.text or "{}") if ((c := xml.find(".//t:content", ns)) is not None) else None
-        tags_elem = xml.find(".//t:tags", ns)
+        tags_elem = xml.find("t:tags", ns)
         if tags_elem is not None:
             v_conn.tags = TagItem.from_xml_element(tags_elem, ns)
             v_conn._initial_tags = copy.copy(v_conn.tags)

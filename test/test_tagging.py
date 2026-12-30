@@ -17,7 +17,7 @@ def get_server() -> TSC.Server:
     # Fake sign in
     server._site_id = "dad65087-b08b-4603-af4e-2887b8aafc67"
     server._auth_token = "j80k54ll2lfMZ0tv97mlPvvSCRyD0DOM"
-    server.version = "3.30"  # min for virtual_connections.update_tags (v262 / 2026.2)
+    server.version = "3.28"
     return server
 
 
@@ -168,6 +168,8 @@ def test_delete_tags(get_server, endpoint_type, item, tags) -> None:
 @pytest.mark.parametrize("endpoint_type, item", *sample_taggable_items)
 @pytest.mark.parametrize("tags", sample_tags)
 def test_update_tags(get_server, endpoint_type, item, tags) -> None:
+    if endpoint_type == "virtual_connections":
+        get_server.version = "3.30"  # virtual_connections.update_tags requires 3.30
     endpoint = getattr(get_server, endpoint_type)
     id_ = getattr(item, "id", item)
     tags = set([tags] if isinstance(tags, str) else tags)

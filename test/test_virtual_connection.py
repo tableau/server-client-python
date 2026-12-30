@@ -8,6 +8,7 @@ import requests_mock
 import tableauserverclient as TSC
 from tableauserverclient.datetime_helpers import parse_datetime
 from tableauserverclient.models.virtual_connection_item import VirtualConnectionItem
+from tableauserverclient.server.exceptions import EndpointUnavailableError
 
 ASSET_DIR = Path(__file__).parent / "assets"
 
@@ -322,6 +323,93 @@ def test_update_tags_diff_round_trip(server: TSC.Server) -> None:
         # <tsRequest><tags><tag label="..."/>...</tags></tsRequest> - no namespace
         labels = {tag.get("label") for tag in root.findall("./tags/tag")}
         assert labels == {"e"}, put_body
+
+
+def test_from_xml_without_tags_element_leaves_initial_tags_unset(server: TSC.Server) -> None:
+    xml = (
+        b'<tsResponse xmlns="http://tableau.com/api"><virtualConnection name="vc" id="abc">'
+        b"<content>{}</content></virtualConnection></tsResponse>"
+    )
+    vconn = VirtualConnectionItem.from_response(xml, server.namespace)[0]
+    assert vconn.tags == set()
+    assert vconn._initial_tags is None
+
+
+def test_from_xml_ignores_nested_tags_element(server: TSC.Server) -> None:
+    xml = (
+        b'<tsResponse xmlns="http://tableau.com/api"><virtualConnection name="vc" id="abc">'
+        b'<owner id="o"><tags><tag label="x"/></tags></owner></virtualConnection></tsResponse>'
+    )
+    vconn = VirtualConnectionItem.from_response(xml, server.namespace)[0]
+    assert vconn._initial_tags is None
+
+
+def test_update_tags_requires_fetched_tags(server: TSC.Server) -> None:
+    server.version = "3.30"
+    vconn = VirtualConnectionItem("vconn")
+    vconn._id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
+    vconn.tags = {"a"}
+    with requests_mock.mock() as m:
+        with pytest.raises(ValueError, match="not fetched"):
+            server.virtual_connections.update_tags(vconn)
+        assert m.call_count == 0
+
+
+def test_update_tags_requires_id(server: TSC.Server) -> None:
+    server.version = "3.30"
+    vconn = VirtualConnectionItem("vconn")
+    vconn._initial_tags = set()
+    with pytest.raises(ValueError, match="no id"):
+        server.virtual_connections.update_tags(vconn)
+
+
+def test_update_tags_unsupported_below_3_30(server: TSC.Server) -> None:
+    server.version = "3.29"
+    vconn = VirtualConnectionItem("vconn")
+    vconn._id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
+    vconn._initial_tags = set()
+    with pytest.raises(EndpointUnavailableError):
+        server.virtual_connections.update_tags(vconn)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda ep, vc: ep.delete(vc),
+        lambda ep, vc: ep.update(vc),
+        lambda ep, vc: ep.get_revisions(vc),
+        lambda ep, vc: ep.download_revision(vc, 1),
+        lambda ep, vc: ep.update_connection_db_connection(vc, TSC.ConnectionItem()),
+        lambda ep, vc: ep.get_by_id(vc),
+    ],
+)
+def test_item_without_id_raises_before_request(server: TSC.Server, call) -> None:
+    with requests_mock.mock() as m:
+        with pytest.raises(ValueError, match="no id"):
+            call(server.virtual_connections, VirtualConnectionItem("vconn"))
+        assert m.call_count == 0
+
+
+def test_legacy_permission_keywords_still_work(server: TSC.Server) -> None:
+    vc = TSC.VirtualConnectionItem("test")
+    vc._id = "21778de4-b7b9-44bc-a599-1506a2639ace"
+    bob = TSC.UserItem.as_reference("7c37ee24-c4b1-42b6-a154-eaeab7ee330a")
+    rule = TSC.PermissionsRule(bob, {"Write": "Allow"})
+    perms_url = server.virtual_connections.baseurl + f"/{vc.id}/permissions"
+    with requests_mock.mock() as m:
+        m.put(perms_url, text=ADD_PERMISSIONS.read_text())
+        m.get(perms_url, text=ADD_PERMISSIONS.read_text())
+        m.delete(requests_mock.ANY, status_code=204)
+        with pytest.warns(DeprecationWarning, match="'resource' is deprecated") as w:
+            server.virtual_connections.add_permissions(resource=vc, rules=[rule])
+        assert w[0].filename == __file__
+        with pytest.warns(DeprecationWarning, match="'item' is deprecated"):
+            server.virtual_connections.populate_permissions(item=vc)
+        assert vc.permissions
+        with pytest.warns(DeprecationWarning):
+            server.virtual_connections.delete_permission(item=vc, capability_item=rule)
+        with pytest.raises(TypeError):
+            server.virtual_connections.add_permissions(virtual_connection=vc, resource=vc, rules=[rule])
 
 
 def test_add_permissions(server: TSC.Server) -> None:

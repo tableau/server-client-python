@@ -1,7 +1,8 @@
-from functools import partial
+from functools import partial, wraps
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
+import warnings
 from collections.abc import Iterable
 
 from tableauserverclient.models.connection_item import ConnectionItem
@@ -18,6 +19,44 @@ from tableauserverclient.server.pager import Pager
 
 if TYPE_CHECKING:
     from tableauserverclient.server import Server
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+def _legacy_keywords(**renames: str) -> Callable[[F], F]:
+    """Accept previous keyword names for renamed parameters.
+
+    ``renames`` maps each old keyword to its current name. A call that uses an
+    old keyword still works and emits a DeprecationWarning. Apply this below
+    ``@api`` so the warning points at the caller's line.
+    """
+
+    def decorator(func: F) -> F:
+        @wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            for old, new in renames.items():
+                if old in kwargs:
+                    if new in kwargs:
+                        raise TypeError(f"{func.__name__}() got both '{old}' and '{new}'")
+                    warnings.warn(
+                        f"'{old}' is deprecated for {func.__name__}(); use '{new}' instead.",
+                        DeprecationWarning,
+                        stacklevel=3,
+                    )
+                    kwargs[new] = kwargs.pop(old)
+            return func(*args, **kwargs)
+
+        return wrapper  # type: ignore[return-value]
+
+    return decorator
+
+
+def _require_id(virtual_connection: "VirtualConnectionItem | str") -> str:
+    """Return the id of a virtual connection item or id string, or raise ValueError."""
+    vconn_id = virtual_connection if isinstance(virtual_connection, str) else virtual_connection.id
+    if not vconn_id:
+        raise ValueError("VirtualConnectionItem has no id; fetch it via get() first.")
+    return vconn_id
 
 
 class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
@@ -139,7 +178,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> conn.server_address = 'new-db-server.example.com'
         >>> updated_conn = server.virtual_connections.update_connection_db_connection(vc, conn)
         """
-        vconn_id = getattr(virtual_connection, "id", virtual_connection)
+        vconn_id = _require_id(virtual_connection)
         url = f"{self.baseurl}/{vconn_id}/connections/{connection.id}/modify"
         xml_request = RequestFactory.VirtualConnection.update_db_connection(connection)
         server_response = self.put_request(url, xml_request)
@@ -152,11 +191,9 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         The returned item has its ``content`` attribute populated with the
         virtual connection's JSON definition.
 
-        Note: the ``id`` on the returned item is stamped from the request path,
-        not the response body. The server-side response builder for Get Virtual
-        Connection does not emit an ``id`` attribute on the ``<virtualConnection>``
-        element (tracked in an internal ticket); this method works around that
-        so downstream tag / permission calls see a populated ``id``.
+        The ``id`` on the returned item comes from the request, because the
+        Get Virtual Connection response has no ``id`` attribute. Tag and
+        permission calls on the returned item can use it directly.
 
         REST API: `Get Virtual Connection <https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_virtual_connections.htm#get_virtual_connection>`_
 
@@ -175,19 +212,13 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> vc = server.virtual_connections.get_by_id('1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d')
         >>> print(vc.name, vc.content)
         """
-        if isinstance(virtual_connection, VirtualConnectionItem):
-            vconn_id = virtual_connection.id
-        else:
-            vconn_id = virtual_connection
-        if not vconn_id:
-            raise ValueError("VirtualConnectionItem has no id; fetch it via get() first.")
+        vconn_id = _require_id(virtual_connection)
         url = f"{self.baseurl}/{vconn_id}"
         server_response = self.get_request(url)
         result = VirtualConnectionItem.from_response(server_response.content, self.parent_srv.namespace)[0]
         # The Get Virtual Connection response omits the `id` attribute on the
         # <virtualConnection> element. Backfill it from the request path so
         # downstream calls (add_tags, delete_tags, update_tags, ...) work.
-        # See VirtualConnectionItem._stamp_id_from_request for the ticket ref.
         result._stamp_id_from_request(vconn_id)
         return result
 
@@ -244,7 +275,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> vc.certification_note = 'Approved by data team'
         >>> updated_vc = server.virtual_connections.update(vc)
         """
-        url = f"{self.baseurl}/{virtual_connection.id}"
+        url = f"{self.baseurl}/{_require_id(virtual_connection)}"
         xml_request = RequestFactory.VirtualConnection.update(virtual_connection)
         server_response = self.put_request(url, xml_request)
         return VirtualConnectionItem.from_response(server_response.content, self.parent_srv.namespace)[0]
@@ -274,7 +305,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> for rev in revisions:
         ...     print(rev.revision_number, rev.created_at)
         """
-        server_response = self.get_request(f"{self.baseurl}/{virtual_connection.id}/revisions", req_options)
+        server_response = self.get_request(f"{self.baseurl}/{_require_id(virtual_connection)}/revisions", req_options)
         pagination_item = PaginationItem.from_response(server_response.content, self.parent_srv.namespace)
         revisions = RevisionItem.from_response(server_response.content, self.parent_srv.namespace, virtual_connection)
         return revisions, pagination_item
@@ -301,7 +332,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> revisions, _ = server.virtual_connections.get_revisions(vc)
         >>> json_str = server.virtual_connections.download_revision(vc, revisions[0].revision_number)
         """
-        url = f"{self.baseurl}/{virtual_connection.id}/revisions/{revision_number}"
+        url = f"{self.baseurl}/{_require_id(virtual_connection)}/revisions/{revision_number}"
         server_response = self.get_request(url)
         virtual_connection = VirtualConnectionItem.from_response(server_response.content, self.parent_srv.namespace)[0]
         return json.dumps(virtual_connection.content)
@@ -325,7 +356,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         --------
         >>> server.virtual_connections.delete(vc.id)
         """
-        vconn_id = getattr(virtual_connection, "id", virtual_connection)
+        vconn_id = _require_id(virtual_connection)
         self.delete_request(f"{self.baseurl}/{vconn_id}")
 
     @api(version="3.23")
@@ -414,6 +445,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         return VirtualConnectionItem.from_response(server_response.content, self.parent_srv.namespace)[0]
 
     @api(version="3.22")
+    @_legacy_keywords(item="virtual_connection")
     def populate_permissions(self, virtual_connection: VirtualConnectionItem) -> None:
         """Populate the permissions for a virtual connection.
 
@@ -430,6 +462,10 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         None
             Permissions are populated on ``virtual_connection.permissions``.
 
+        Notes
+        -----
+        The ``item`` keyword is deprecated. Use ``virtual_connection``.
+
         Examples
         --------
         >>> server.virtual_connections.populate_permissions(vc)
@@ -439,6 +475,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         self._permissions.populate(virtual_connection)
 
     @api(version="3.22")
+    @_legacy_keywords(resource="virtual_connection")
     def add_permissions(
         self, virtual_connection: VirtualConnectionItem, rules: list[PermissionsRule]
     ) -> list[PermissionsRule]:
@@ -457,6 +494,10 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         list[PermissionsRule]
             The updated list of permission rules as returned by the server.
 
+        Notes
+        -----
+        The ``resource`` keyword is deprecated. Use ``virtual_connection``.
+
         Examples
         --------
         >>> permission = TSC.PermissionsRule(
@@ -468,6 +509,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         return self._permissions.update(virtual_connection, rules)
 
     @api(version="3.22")
+    @_legacy_keywords(item="virtual_connection", capability_item="permission_rule")
     def delete_permission(self, virtual_connection: VirtualConnectionItem, permission_rule: PermissionsRule) -> None:
         """Remove a specific permission from a virtual connection.
 
@@ -482,6 +524,11 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         Returns
         -------
         None
+
+        Notes
+        -----
+        The ``item`` and ``capability_item`` keywords are deprecated. Use
+        ``virtual_connection`` and ``permission_rule``.
 
         Examples
         --------
@@ -539,27 +586,30 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
     def update_tags(self, virtual_connection: VirtualConnectionItem) -> None:
         """Push local tag edits to the server as add / delete calls.
 
-        Computes the diff between ``virtual_connection.tags`` (mutated
-        locally) and ``virtual_connection._initial_tags`` (captured at
-        parse time), then issues `Add Tags to Virtual Connection` and
+        Computes the diff between ``virtual_connection.tags`` (edited
+        locally) and the tags the server returned when the item was fetched,
+        then issues `Add Tags to Virtual Connection` and
         `Delete Tag from Virtual Connection` calls to bring the server
         state in line.
-
-        Requires Tableau Server 2026.2 / Cloud April 2026 or later (REST
-        API 3.30+): earlier server versions do not populate tags on the
-        response, so ``_initial_tags`` is empty and every tag on the item
-        would be treated as new.
 
         Parameters
         ----------
         virtual_connection : VirtualConnectionItem
-            The virtual connection whose tags to synchronize. Must have
-            been fetched via `get` / `get_by_id` (which populates
-            ``_initial_tags``) then edited via ``virtual_connection.tags``.
+            The virtual connection whose tags to synchronize. It must come
+            from a response that includes a ``<tags>`` element (``get`` or
+            ``get_by_id`` on REST API 3.30 or later) and must have an ``id``.
 
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If the item has no id, or its tags were never fetched from the
+            server (for example an item built locally or returned by
+            ``publish``). To change tags on such an item, use ``add_tags``
+            and ``delete_tags``.
 
         Examples
         --------
@@ -568,4 +618,10 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> vc.tags.discard('stale')
         >>> server.virtual_connections.update_tags(vc)
         """
+        _require_id(virtual_connection)
+        if getattr(virtual_connection, "_initial_tags", None) is None:
+            raise ValueError(
+                "The tags on this virtual connection were not fetched from the server, so changes cannot be "
+                "diffed. Fetch it with get() or get_by_id() first, or use add_tags() / delete_tags()."
+            )
         return super().update_tags(virtual_connection)
