@@ -51,5 +51,7 @@ E2e tests run against a real Tableau server and are kept in `test_e2e/`. They ar
 
 ```bash
 TABLEAU_SERVER=https://... TABLEAU_SITE=mysite TABLEAU_TOKEN=... TABLEAU_TOKEN_NAME=mytoken TABLEAU_PROJECT="My Project" \
-pytest test_e2e/
+pytest -n 1 test_e2e/
 ```
+
+(The `-n 1` is needed because these tests can't be run in parallel with multiple workers.)
