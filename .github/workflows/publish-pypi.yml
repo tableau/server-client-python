@@ -17,6 +17,8 @@ jobs:
   build:
     name: Build and check wheel
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +32,11 @@ jobs:
           python -m pip install -e .[test] build
           python -m build
           git describe --tag --dirty --always
+      - name: Read the built version
+        id: version
+        run: |
+          wheel=$(basename "$(ls dist/*.whl)")
+          echo "version=$(echo "$wheel" | cut -d- -f2)" >> "$GITHUB_OUTPUT"
       - name: Check wheel structure
         run: python -m pytest test/test_packaging.py -m packaging -v
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -55,7 +62,7 @@ jobs:
 
   smoke-test-pypi:
     name: Smoke test from Test PyPI
-    needs: publish-test-pypi
+    needs: [build, publish-test-pypi]
     strategy:
       fail-fast: false
       matrix:
@@ -68,12 +75,18 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install from Test PyPI
         shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          pip install --index-url https://test.pypi.org/simple/ --no-deps tableauserverclient
-          # Pin the dependency install to the Test PyPI version. An unsatisfiable dependency
-          # would otherwise let pip fall back to an older release from PyPI and pass.
-          version=$(python -c "from importlib.metadata import version; print(version('tableauserverclient'))")
-          pip install "tableauserverclient==$version"
+          # Install exactly the version this run built. A new upload can take a moment to appear in the index.
+          for attempt in 1 2 3 4 5; do
+            pip install --index-url https://test.pypi.org/simple/ --no-deps "tableauserverclient==$VERSION" && break
+            if [ "$attempt" = 5 ]; then exit 1; fi
+            sleep 15
+          done
+          # Pin the dependency install to the same version. An unsatisfiable dependency would otherwise let
+          # pip fall back to an older release from PyPI and pass.
+          pip install "tableauserverclient==$VERSION"
           pip check
       - name: Smoke test
         run: |
