@@ -79,8 +79,10 @@ class Endpoint:
 
     @staticmethod
     def set_parameters(http_options, auth_token, content, content_type, parameters) -> dict[str, Any]:
-        # Copy everything that gets modified below, so neither the caller's parameters dict nor the
-        # server's http_options (including dict values such as headers, proxies and cookies) is mutated.
+        # Copy what is modified below so neither the caller's parameters dict nor the server's http_options is
+        # changed: the top-level dicts, and dict values such as headers, proxies and cookies (one level only).
+        # Other values (auth objects, cookie jars, contexts) are passed through as the same object. They can be
+        # stateful or impossible to deep-copy, and the caller expects requests to use their object.
         parameters = dict(parameters or {})
         options = {key: dict(value) if isinstance(value, dict) else value for key, value in http_options.items()}
         call_headers = parameters.get("headers") or {}

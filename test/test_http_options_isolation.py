@@ -2,7 +2,9 @@ import copy
 from typing import Any
 from pathlib import Path
 
+import requests
 import requests_mock
+from requests.auth import HTTPBasicAuth
 
 import tableauserverclient as TSC
 from tableauserverclient.server.endpoint.endpoint import TABLEAU_AUTH_HEADER, Endpoint
@@ -88,3 +90,15 @@ def test_set_parameters_does_not_mutate_its_inputs() -> None:
     assert result["stream"] is True
     result["proxies"]["http"] = "http://other.example"
     assert "http" not in http_options["proxies"]
+
+
+def test_set_parameters_passes_non_dict_options_through_unchanged() -> None:
+    cookie_jar = requests.cookies.RequestsCookieJar()
+    auth = HTTPBasicAuth("user", "password")
+    http_options: dict[str, Any] = {"cookies": cookie_jar, "auth": auth, "timeout": 30}
+
+    result = Endpoint.set_parameters(http_options, None, None, None, None)
+
+    assert result["cookies"] is cookie_jar
+    assert result["auth"] is auth
+    assert result["timeout"] == 30
