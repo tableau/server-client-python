@@ -524,16 +524,23 @@ class UserItem:
             return user
 
         @staticmethod
-        def _parse_csv_line(line: str) -> list[str]:
+        def _split_csv_line(line: str) -> tuple[list[str], bool]:
+            """Return the stripped fields of a line and whether it was well-formed CSV."""
+            well_formed = True
             try:
                 values = next(csv.reader([line], strict=True, skipinitialspace=True), [])
             except csv.Error:
                 # Not well-formed CSV (e.g. an unmatched quote in a password). Split on
                 # commas as unquoted files always have, so these rows keep importing.
+                well_formed = False
                 values = line.strip().split(",")
             if not values:
                 values = [""]
-            return list(map(str.strip, values))
+            return list(map(str.strip, values)), well_formed
+
+        @staticmethod
+        def _parse_csv_line(line: str) -> list[str]:
+            return UserItem.CSVImport._split_csv_line(line)[0]
 
         # Read through an entire CSV file meant for user import
         # Return the number of valid lines and a list of all the invalid lines.
@@ -575,8 +582,8 @@ class UserItem:
                             line if include_passwords else UserItem.CSVImport._mask_password_columns(line)
                         )
             except csv.Error:
-                # A single record larger than csv's field limit. Report what was read of it as one invalid
-                # record; the rest of the file is not read.
+                # csv.reader failed (for example a record larger than its field limit). Report what was read of
+                # the record as one invalid record; the rest of the file is not read.
                 line = "".join(consumed)
                 invalid_lines.append(line if include_passwords else UserItem.CSVImport._mask_password_columns(line))
             return num_valid_lines, invalid_lines
@@ -591,15 +598,10 @@ class UserItem:
             body = line.rstrip("\r\n")
             ending = line[len(body) :]
             first = UserItem.CSVImport.ColumnType.PASS.value
-            try:
-                fields = next(csv.reader([body], strict=True, skipinitialspace=True), [])
-                fields = list(map(str.strip, fields)) or [""]
-                masked_count = UserItem.CSVImport._MASKED_COLUMN_COUNT
-            except csv.Error:
-                # Not well-formed CSV (for example an unmatched quote that swallowed later rows), so the column
-                # positions can't be trusted. Keep only column 0 and mask the rest.
-                fields = list(map(str.strip, body.split(",")))
-                masked_count = len(fields)
+            fields, well_formed = UserItem.CSVImport._split_csv_line(body)
+            # When the line is not well-formed CSV (for example an unmatched quote that swallowed later rows),
+            # the column positions can't be trusted: keep only column 0 and mask the rest.
+            masked_count = UserItem.CSVImport._MASKED_COLUMN_COUNT if well_formed else len(fields)
             if len(fields) <= first:
                 return line
             for i in range(first, min(first + masked_count, len(fields))):

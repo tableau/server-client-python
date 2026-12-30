@@ -257,17 +257,20 @@ def test_unterminated_quote_masks_every_later_password_in_invalid_lines() -> Non
     assert "SECRET3" not in invalid[0]
 
 
-def test_record_over_the_csv_field_limit_is_reported_not_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_record_over_the_csv_field_limit_is_reported_not_raised() -> None:
     original_limit = csv.field_size_limit()
-    monkeypatch.setattr(csv, "field_size_limit", lambda *args: original_limit)
     csv.field_size_limit(50)
     try:
         lines = ['a,"x\n'] + ["b,SECRET2,n,bad,s,y,e\n"] * 10
+        # The reader itself raises on this input, so the handler in validate_file_for_import is what is tested.
+        with pytest.raises(csv.Error):
+            list(csv.reader(lines))
         valid, invalid = TSC.UserItem.CSVImport.validate_file_for_import(_mock_file_content(lines), logger)
     finally:
         csv.field_size_limit(original_limit)
     assert valid == 0
     assert len(invalid) == 1
+    assert invalid[0].startswith("a,***")
     assert "SECRET2" not in invalid[0]
 
 
