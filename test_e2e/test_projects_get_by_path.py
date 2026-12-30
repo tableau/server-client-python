@@ -31,23 +31,33 @@ def test_get_by_path_raises_for_empty_or_root_path():
         server.projects.get_by_path("/")
 
 
+def _top_level_project(default_project):
+    """Skip when the shared project is nested, since a bare name only resolves top-level projects."""
+    if default_project.parent_id:
+        pytest.skip(
+            f"Project {default_project.name!r} is nested; get_by_path with a bare name needs a top-level project"
+        )
+    return default_project
+
+
 @pytest.mark.e2e
 def test_get_default_project_by_path(server, default_project):
-    """get_by_path('Default') returns the Default top-level project."""
-    result = server.projects.get_by_path("Default")
-    assert result is not None, "Expected to find 'Default' project, got None"
-    assert result.id == default_project.id
-    assert result.name.lower() == "default"
+    """get_by_path(<project name>) returns the shared top-level project."""
+    project = _top_level_project(default_project)
+    result = server.projects.get_by_path(project.name)
+    assert result is not None, f"Expected to find {project.name!r} project, got None"
+    assert result.id == project.id
+    assert result.name == project.name
 
 
 @pytest.mark.e2e
 def test_get_by_path_strips_leading_trailing_slashes(server, default_project):
-    """get_by_path('/Default/') must resolve to the same project as 'Default'."""
-    result = server.projects.get_by_path("/Default/")
-    assert result is not None, "Expected to find project via path '/Default/', got None"
-    assert result.id == default_project.id, (
-        f"Path '/Default/' resolved to project {result.id!r} " f"but expected {default_project.id!r}"
-    )
+    """get_by_path('/<project name>/') must resolve to the same project as '<project name>'."""
+    project = _top_level_project(default_project)
+    path = f"/{project.name}/"
+    result = server.projects.get_by_path(path)
+    assert result is not None, f"Expected to find project via path {path!r}, got None"
+    assert result.id == project.id, f"Path {path!r} resolved to project {result.id!r} but expected {project.id!r}"
 
 
 @pytest.mark.e2e

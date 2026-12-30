@@ -58,9 +58,10 @@ def wif_site(server):
             "Point TABLEAU_SITE at a site where WIF has not been enabled."
         )
 
-    yield server
-
-    server.auth_federation.delete()
+    try:
+        yield server
+    finally:
+        server.auth_federation.delete()
 
 
 def test_wif_round_trip_bare_body_wire_contract(wif_site):

@@ -22,9 +22,9 @@ pytestmark = pytest.mark.e2e_admin
 
 
 @pytest.fixture(scope="module")
-def workbook_and_user(server_admin, default_project):
+def workbook_and_user(server_admin, admin_project):
     """Publish a workbook and create a test user for permissions tests; clean up after."""
-    wb = TSC.WorkbookItem(name="tsc-e2e-permissions-test", project_id=default_project.id)
+    wb = TSC.WorkbookItem(name="tsc-e2e-permissions-test", project_id=admin_project.id)
     wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
 
     try:

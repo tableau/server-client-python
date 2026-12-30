@@ -8,22 +8,19 @@ Run with:
     pytest test_e2e/test_site_admin.py -v -m e2e_admin
 """
 
-import uuid
 from datetime import time
 from pathlib import Path
 
 import pytest
 import tableauserverclient as TSC
 
+from test_e2e._helpers import _unique
+
 ASSETS_DIR = Path(__file__).parent / "assets"
 SAMPLE_WORKBOOK = ASSETS_DIR / "WorkbookWithoutExtract.twbx"
 SAMPLE_DATASOURCE = ASSETS_DIR / "WorldIndicators.tdsx"
 
 pytestmark = pytest.mark.e2e_admin
-
-
-def _name(base):
-    return f"{base}-{uuid.uuid4().hex[:8]}"
 
 
 # ---------------------------------------------------------------------------
@@ -35,7 +32,7 @@ def test_schedule_create_and_delete(server_admin):
     """An extract schedule can be created and deleted."""
     interval = TSC.HourlyInterval(start_time=time(3, 0), end_time=time(23, 0), interval_value=4)
     schedule = TSC.ScheduleItem(
-        name=_name("tsc-e2e-schedule"),
+        name=_unique("tsc-e2e-schedule"),
         priority=50,
         schedule_type=TSC.ScheduleItem.Type.Extract,
         execution_order=TSC.ScheduleItem.ExecutionOrder.Parallel,
@@ -50,10 +47,10 @@ def test_schedule_create_and_delete(server_admin):
         server_admin.schedules.delete(schedule.id)
 
 
-def test_schedule_add_workbook(server_admin, project_id):
+def test_schedule_add_workbook(server_admin, admin_project_id):
     """A workbook can be added to an extract refresh schedule."""
     interval = TSC.DailyInterval(start_time=time(4, 0))
-    schedule_name = _name("tsc-e2e-sched-wb")
+    schedule_name = _unique("tsc-e2e-sched-wb")
     schedule = TSC.ScheduleItem(
         name=schedule_name,
         priority=60,
@@ -62,7 +59,7 @@ def test_schedule_add_workbook(server_admin, project_id):
         interval_item=interval,
     )
     schedule = server_admin.schedules.create(schedule)
-    wb = TSC.WorkbookItem(name=_name("tsc-e2e-sched-wb"), project_id=project_id)
+    wb = TSC.WorkbookItem(name=_unique("tsc-e2e-sched-wb"), project_id=admin_project_id)
     wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
     try:
         server_admin.schedules.add_to_schedule(schedule.id, wb)
@@ -81,7 +78,7 @@ def test_schedule_add_workbook(server_admin, project_id):
 def test_webhook_create_and_delete(server_admin):
     """A webhook can be created and deleted."""
     webhook = TSC.WebhookItem()
-    webhook.name = _name("tsc-e2e-webhook")
+    webhook.name = _unique("tsc-e2e-webhook")
     webhook.url = "https://example.com/tsc-e2e-webhook"
     webhook.event = "datasource-created"
     webhook = server_admin.webhooks.create(webhook)
@@ -98,9 +95,9 @@ def test_webhook_create_and_delete(server_admin):
 # ---------------------------------------------------------------------------
 
 
-def test_datasource_update_connection(server_admin, project_id):
+def test_datasource_update_connection(server_admin, admin_project_id):
     """A datasource connection's embed_password flag can be toggled via update_connection."""
-    ds = TSC.DatasourceItem(project_id=project_id, name=_name("tsc-e2e-conn-ds"))
+    ds = TSC.DatasourceItem(project_id=admin_project_id, name=_unique("tsc-e2e-conn-ds"))
     ds = server_admin.datasources.publish(ds, str(SAMPLE_DATASOURCE), TSC.Server.PublishMode.Overwrite)
     try:
         server_admin.datasources.populate_connections(ds)
@@ -119,9 +116,9 @@ def test_datasource_update_connection(server_admin, project_id):
 # ---------------------------------------------------------------------------
 
 
-def test_workbook_data_freshness_policy(server_admin, project_id):
+def test_workbook_data_freshness_policy(server_admin, admin_project_id):
     """Workbook data freshness policy can be set to AlwaysLive and back to SiteDefault."""
-    wb = TSC.WorkbookItem(name=_name("tsc-e2e-freshness"), project_id=project_id)
+    wb = TSC.WorkbookItem(name=_unique("tsc-e2e-freshness"), project_id=admin_project_id)
     wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
     try:
         wb.data_freshness_policy = TSC.DataFreshnessPolicyItem(TSC.DataFreshnessPolicyItem.Option.AlwaysLive)
@@ -140,12 +137,12 @@ def test_workbook_data_freshness_policy(server_admin, project_id):
 # ---------------------------------------------------------------------------
 
 
-def test_workbook_move_project(server_admin, project_id):
+def test_workbook_move_project(server_admin, admin_project_id):
     """A workbook can be moved from one project to another."""
-    dest_name = _name("tsc-e2e-dest-proj")
+    dest_name = _unique("tsc-e2e-dest-proj")
     dest = TSC.ProjectItem(name=dest_name)
     dest = server_admin.projects.create(dest)
-    wb = TSC.WorkbookItem(name=_name("tsc-e2e-move-wb"), project_id=project_id)
+    wb = TSC.WorkbookItem(name=_unique("tsc-e2e-move-wb"), project_id=admin_project_id)
     wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
     try:
         wb.project_id = dest.id
@@ -163,7 +160,7 @@ def test_workbook_move_project(server_admin, project_id):
 
 def test_user_add_and_remove(server_admin):
     """A user can be added to the site and removed."""
-    username = _name("tsc-e2e-user")
+    username = _unique("tsc-e2e-user")
     user = TSC.UserItem(username, "Unlicensed")
     user = server_admin.users.add(user)
     try:
@@ -181,10 +178,12 @@ def test_user_add_and_remove(server_admin):
 
 @pytest.fixture(scope="module")
 def group(server_admin):
-    g = TSC.GroupItem(_name("tsc-e2e-admin-grp"))
+    g = TSC.GroupItem(_unique("tsc-e2e-admin-grp"))
     g = server_admin.groups.create(g)
-    yield g
-    server_admin.groups.delete(g.id)
+    try:
+        yield g
+    finally:
+        server_admin.groups.delete(g.id)
 
 
 def test_group_create_and_get(server_admin, group):
@@ -195,7 +194,7 @@ def test_group_create_and_get(server_admin, group):
 
 def test_group_add_and_remove_user(server_admin, group):
     """A user can be added to and removed from a group."""
-    username = _name("tsc-e2e-grp-user")
+    username = _unique("tsc-e2e-grp-user")
     user = TSC.UserItem(username, "Unlicensed")
     user = server_admin.users.add(user)
     try:

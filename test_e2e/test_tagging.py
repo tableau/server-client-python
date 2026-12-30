@@ -24,8 +24,10 @@ def workbook(server, project_id):
     """Publish a workbook for tagging tests, clean up after."""
     wb = TSC.WorkbookItem(name="tsc-e2e-tagging-test", project_id=project_id)
     wb = server.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
-    yield wb
-    server.workbooks.delete(wb.id)
+    try:
+        yield wb
+    finally:
+        server.workbooks.delete(wb.id)
 
 
 @pytest.fixture(scope="module")
@@ -36,8 +38,10 @@ def datasource(server, project_id):
 
     ds = TSC.DatasourceItem(project_id=project_id, name="tsc-e2e-tagging-test-ds")
     ds = server.datasources.publish(ds, SAMPLE_DATASOURCE, TSC.Server.PublishMode.Overwrite)
-    yield ds
-    server.datasources.delete(ds.id)
+    try:
+        yield ds
+    finally:
+        server.datasources.delete(ds.id)
 
 
 def test_multiple_tags_including_spaced(server, workbook):
@@ -77,6 +81,19 @@ def test_add_tag_with_comma(server, workbook):
         assert tag in updated.tags, f"Tag {tag!r} not found in {updated.tags!r} — was it split on the comma?"
         assert "Sales" not in updated.tags, "Tag was split — 'Sales' must not be a standalone tag"
         assert "Revenue" not in updated.tags, "Tag was split — 'Revenue' must not be a standalone tag"
+    finally:
+        server.workbooks.delete_tags(workbook, tag)
+
+
+def test_add_tag_with_comma_no_space(server, workbook):
+    """add_tags with a comma and no space is stored as exactly one tag, not split on the comma."""
+    tag = "Sales,Marketing"
+    server.workbooks.add_tags(workbook, tag)
+    updated = server.workbooks.get_by_id(workbook.id)
+    try:
+        assert tag in updated.tags, f"Tag {tag!r} not found in {updated.tags!r} — was it split on the comma?"
+        assert "Sales" not in updated.tags, "Tag was split — 'Sales' must not be a standalone tag"
+        assert "Marketing" not in updated.tags, "Tag was split — 'Marketing' must not be a standalone tag"
     finally:
         server.workbooks.delete_tags(workbook, tag)
 

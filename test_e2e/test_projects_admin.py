@@ -7,7 +7,6 @@ Run with:
     pytest test_e2e/test_projects_admin.py -v
 """
 
-import uuid
 import warnings
 
 import pytest
@@ -15,16 +14,14 @@ import tableauserverclient as TSC
 from tableauserverclient.models.permissions_item import Permission, PermissionsRule
 from tableauserverclient.models.reference_item import ResourceReference
 
+from test_e2e._helpers import _unique
+
 pytestmark = pytest.mark.e2e_admin
-
-
-def _name(base: str) -> str:
-    return f"{base}-{uuid.uuid4().hex[:8]}"
 
 
 def test_create_project(server_admin):
     """projects.create() returns a ProjectItem with the correct name."""
-    project_name = _name("tsc-e2e-proj")
+    project_name = _unique("tsc-e2e-proj")
     project = TSC.ProjectItem(name=project_name)
     created = server_admin.projects.create(project)
     try:
@@ -36,7 +33,7 @@ def test_create_project(server_admin):
 
 def test_get_includes_created_project(server_admin):
     """After create, filter(name=...) includes the new project's ID."""
-    project_name = _name("tsc-e2e-proj-list")
+    project_name = _unique("tsc-e2e-proj-list")
     project = TSC.ProjectItem(name=project_name)
     created = server_admin.projects.create(project)
     try:
@@ -50,7 +47,7 @@ def test_get_includes_created_project(server_admin):
 
 def test_update_project_description(server_admin):
     """projects.update() with a new description persists on a subsequent get_by_id."""
-    project = TSC.ProjectItem(name=_name("tsc-e2e-proj-update"))
+    project = TSC.ProjectItem(name=_unique("tsc-e2e-proj-update"))
     created = server_admin.projects.create(project)
     try:
         created.description = "updated description"
@@ -65,11 +62,11 @@ def test_update_project_description(server_admin):
 
 def test_create_child_project(server_admin):
     """Creating a project with parent_id set results in a child project with matching parent_id."""
-    parent = TSC.ProjectItem(name=_name("tsc-e2e-parent"))
+    parent = TSC.ProjectItem(name=_unique("tsc-e2e-parent"))
     created_parent = server_admin.projects.create(parent)
     created_child = None
     try:
-        child = TSC.ProjectItem(name=_name("tsc-e2e-child"), parent_id=created_parent.id)
+        child = TSC.ProjectItem(name=_unique("tsc-e2e-child"), parent_id=created_parent.id)
         created_child = server_admin.projects.create(child)
         assert created_child.parent_id == created_parent.id
 
@@ -86,8 +83,8 @@ def test_create_child_project(server_admin):
 
 def test_delete_projects(server_admin):
     """After deleting child then parent, neither appears in a subsequent filter."""
-    parent_name = _name("tsc-e2e-del-parent")
-    child_name = _name("tsc-e2e-del-child")
+    parent_name = _unique("tsc-e2e-del-parent")
+    child_name = _unique("tsc-e2e-del-child")
     parent = server_admin.projects.create(TSC.ProjectItem(name=parent_name))
     child = server_admin.projects.create(TSC.ProjectItem(name=child_name, parent_id=parent.id))
 
@@ -116,7 +113,7 @@ def test_delete_projects(server_admin):
 
 def test_populate_workbook_default_permissions(server_admin):
     """populate_workbook_default_permissions() runs without error and the result is a list."""
-    project = server_admin.projects.create(TSC.ProjectItem(name=_name("tsc-e2e-proj-perms")))
+    project = server_admin.projects.create(TSC.ProjectItem(name=_unique("tsc-e2e-proj-perms")))
     try:
         server_admin.projects.populate_workbook_default_permissions(project)
         perms = project.default_workbook_permissions
@@ -127,7 +124,7 @@ def test_populate_workbook_default_permissions(server_admin):
 
 def test_update_workbook_default_permissions(server_admin):
     """update_workbook_default_permissions() with a rule for All Users persists and is readable."""
-    project = server_admin.projects.create(TSC.ProjectItem(name=_name("tsc-e2e-proj-update-perms")))
+    project = server_admin.projects.create(TSC.ProjectItem(name=_unique("tsc-e2e-proj-update-perms")))
     try:
         all_users_groups = list(server_admin.groups.filter(name="All Users"))
         if not all_users_groups:

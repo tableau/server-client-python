@@ -24,27 +24,31 @@ pytestmark = pytest.mark.e2e
 @pytest.fixture(scope="module")
 def workbooks_for_pagination(server, project_id):
     published = []
-    for name in PAGINATION_WB_NAMES:
-        wb = TSC.WorkbookItem(name=name, project_id=project_id)
-        wb = server.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
-        published.append(wb)
-    yield published
-    for wb in published:
-        try:
-            server.workbooks.delete(wb.id)
-        except Exception as exc:
-            warnings.warn(f"Failed to delete workbook: {exc}")
+    try:
+        for name in PAGINATION_WB_NAMES:
+            wb = TSC.WorkbookItem(name=name, project_id=project_id)
+            wb = server.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
+            published.append(wb)
+        yield published
+    finally:
+        for wb in published:
+            try:
+                server.workbooks.delete(wb.id)
+            except Exception as exc:
+                warnings.warn(f"Failed to delete workbook: {exc}")
 
 
 @pytest.fixture(scope="module")
 def datasource_for_pagination(server, project_id):
     ds = TSC.DatasourceItem(project_id=project_id, name="tsc-e2e-pagination-ds")
     ds = server.datasources.publish(ds, SAMPLE_DATASOURCE, TSC.Server.PublishMode.Overwrite)
-    yield ds
     try:
-        server.datasources.delete(ds.id)
-    except Exception as exc:
-        warnings.warn(f"Failed to delete datasource: {exc}")
+        yield ds
+    finally:
+        try:
+            server.datasources.delete(ds.id)
+        except Exception as exc:
+            warnings.warn(f"Failed to delete datasource: {exc}")
 
 
 def test_pager_workbooks_count_matches_get(server, workbooks_for_pagination):

@@ -5,6 +5,7 @@ Run with:
     TABLEAU_SERVER=https://... TABLEAU_SITE=mysite TABLEAU_TOKEN=... TABLEAU_TOKEN_NAME=... \
     pytest test_e2e/test_workbooks_crud.py -v
 """
+
 import io
 from pathlib import Path
 
@@ -23,8 +24,10 @@ def published_workbook(server, project_id):
     """Publish WorkbookWithoutExtract.twbx once for all CRUD tests; delete after module."""
     wb = TSC.WorkbookItem(name="tsc-e2e-crud-test", project_id=project_id)
     wb = server.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
-    yield wb
-    server.workbooks.delete(wb.id)
+    try:
+        yield wb
+    finally:
+        server.workbooks.delete(wb.id)
 
 
 def test_workbook_publish_returns_item_with_id(published_workbook):
@@ -37,8 +40,7 @@ def test_workbook_get_lists_published_workbook(server, published_workbook):
     """workbooks.filter() with a name filter returns the published workbook."""
     results = list(server.workbooks.filter(name="tsc-e2e-crud-test"))
     assert any(wb.id == published_workbook.id for wb in results), (
-        f"Published workbook {published_workbook.id!r} not found in filter results: "
-        f"{[wb.id for wb in results]}"
+        f"Published workbook {published_workbook.id!r} not found in filter results: " f"{[wb.id for wb in results]}"
     )
 
 

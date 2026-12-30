@@ -25,8 +25,10 @@ def datasource(server, project_id):
     """Publish a datasource for CRUD tests; clean up after."""
     ds_item = TSC.DatasourceItem(project_id=project_id, name="tsc-e2e-datasource-crud")
     ds_item = server.datasources.publish(ds_item, SAMPLE_DATASOURCE, TSC.Server.PublishMode.Overwrite)
-    yield ds_item
-    server.datasources.delete(ds_item.id)
+    try:
+        yield ds_item
+    finally:
+        server.datasources.delete(ds_item.id)
 
 
 def test_datasource_publish(server, datasource):

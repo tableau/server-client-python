@@ -10,11 +10,7 @@ from pathlib import Path
 
 import pytest
 import tableauserverclient as TSC
-from tableauserverclient.server.endpoint.exceptions import (
-    JobCancelledException,
-    JobFailedException,
-    ServerResponseError,
-)
+from tableauserverclient.server.endpoint.exceptions import ServerResponseError
 
 ASSETS_DIR = Path(__file__).parent / "assets"
 SAMPLE_WORKBOOK = ASSETS_DIR / "WorkbookWithoutExtract.twbx"
@@ -22,6 +18,25 @@ EXTRACT_WORKBOOK = ASSETS_DIR / "WorkbookWithExtract.twbx"
 SAMPLE_DATASOURCE = ASSETS_DIR / "WorldIndicators.tdsx"
 
 pytestmark = pytest.mark.e2e
+
+# Server error code returned when a workbook cannot be refreshed (for example, it has no extract).
+REFRESH_NOT_SUPPORTED_CODE = "403180"
+
+
+def _refresh_workbook_or_skip(server, workbook):
+    """Queue a workbook refresh; skip only when the server reports the known unsupported-refresh code.
+
+    Any other ServerResponseError propagates so a regression in refresh() fails the test.
+    """
+    try:
+        job = server.workbooks.refresh(workbook)
+    except ServerResponseError as e:
+        if e.code == REFRESH_NOT_SUPPORTED_CODE:
+            pytest.skip(f"Workbook does not support refresh on this server: {e}")
+        raise
+    if job is None:
+        pytest.skip("Duplicate refresh job already queued — skipping")
+    return job
 
 
 @pytest.fixture(scope="module")
@@ -69,14 +84,7 @@ def test_jobs_get_returns_list(server):
 
 def test_workbook_refresh_returns_job(server, workbook):
     """workbooks.refresh() returns a JobItem with a valid id."""
-    try:
-        job = server.workbooks.refresh(workbook)
-    except ServerResponseError as e:
-        if "403180" in str(e) or "refresh" in str(e).lower():
-            pytest.skip(f"Workbook does not support refresh on this server: {e}")
-        raise
-    if job is None:
-        pytest.skip("Duplicate refresh job already queued — skipping")
+    job = _refresh_workbook_or_skip(server, workbook)
     assert job.id is not None
     assert isinstance(job.id, str)
 
@@ -86,39 +94,12 @@ def test_jobs_get_by_id(server, project_id):
     wb = TSC.WorkbookItem(name="tsc-e2e-jobs-get-by-id-wb", project_id=project_id)
     wb = server.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
     try:
-        try:
-            job = server.workbooks.refresh(wb)
-        except ServerResponseError as e:
-            if "403180" in str(e) or "refresh" in str(e).lower():
-                pytest.skip(f"Workbook does not support refresh on this server: {e}")
-            raise
-        if job is None:
-            pytest.skip("Duplicate refresh job already queued — skipping")
+        job = _refresh_workbook_or_skip(server, wb)
         fetched = server.jobs.get_by_id(job.id)
         assert fetched is not None
         assert fetched.id == job.id
     finally:
         server.workbooks.delete(wb.id)
-
-
-def test_workbook_refresh_job_completes(server, workbook):
-    """wait_for_job() on a workbook refresh completes without raising."""
-    try:
-        job = server.workbooks.refresh(workbook)
-    except ServerResponseError as e:
-        if "403180" in str(e) or "refresh" in str(e).lower():
-            pytest.skip(f"Workbook does not support refresh on this server: {e}")
-        raise
-    if job is None:
-        pytest.skip("Duplicate refresh job already queued — skipping")
-    try:
-        completed_job = server.jobs.wait_for_job(job, timeout=300)
-    except JobFailedException as e:
-        pytest.skip(f"Job failed — workbook must contain an extract for this test: {e}")
-    except JobCancelledException as e:
-        pytest.skip(f"Job was cancelled: {e}")
-    assert completed_job.finish_code in (TSC.JobItem.FinishCode.Success, TSC.JobItem.FinishCode.Completed)
-    assert completed_job.completed_at is not None
 
 
 def test_datasource_refresh_job_completes(server, datasource):
@@ -128,26 +109,14 @@ def test_datasource_refresh_job_completes(server, datasource):
         pytest.skip("Duplicate refresh job already queued — skipping")
     assert job is not None
     assert job.id is not None
-    try:
-        completed_job = server.jobs.wait_for_job(job, timeout=300)
-    except JobFailedException as e:
-        pytest.skip(f"Datasource refresh job failed: {e}")
-    except JobCancelledException as e:
-        pytest.skip(f"Job was cancelled: {e}")
+    completed_job = server.jobs.wait_for_job(job, timeout=300)
     assert completed_job.finish_code in (TSC.JobItem.FinishCode.Success, TSC.JobItem.FinishCode.Completed)
     assert completed_job.completed_at is not None
 
 
 def test_extract_workbook_refresh_completes(server, extract_workbook):
     """workbooks.refresh() on a workbook with an extract completes successfully."""
-    job = server.workbooks.refresh(extract_workbook)
-    if job is None:
-        pytest.skip("Duplicate refresh job already queued — skipping")
-    try:
-        completed_job = server.jobs.wait_for_job(job, timeout=300)
-    except JobFailedException as e:
-        pytest.skip(f"Extract workbook refresh job failed (check asset compatibility): {e}")
-    except JobCancelledException as e:
-        pytest.skip(f"Job was cancelled: {e}")
+    job = _refresh_workbook_or_skip(server, extract_workbook)
+    completed_job = server.jobs.wait_for_job(job, timeout=300)
     assert completed_job.finish_code in (TSC.JobItem.FinishCode.Success, TSC.JobItem.FinishCode.Completed)
     assert completed_job.completed_at is not None
