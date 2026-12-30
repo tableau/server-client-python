@@ -1,10 +1,11 @@
 import copy
+from typing import Any
 from pathlib import Path
 
 import requests_mock
 
 import tableauserverclient as TSC
-from tableauserverclient.server.endpoint.endpoint import TABLEAU_AUTH_HEADER
+from tableauserverclient.server.endpoint.endpoint import TABLEAU_AUTH_HEADER, Endpoint
 
 SIGN_IN_XML = (Path(__file__).parent / "assets" / "auth_sign_in.xml").read_text()
 TOKEN_A = "eIX6mvFsqyansa4KqEI1UwOpS8ggRs2l"
@@ -65,3 +66,25 @@ def test_requests_after_sign_out_carry_no_token() -> None:
         sign_in_again = m.last_request
 
     assert TABLEAU_AUTH_HEADER not in sign_in_again.headers
+
+
+def test_set_parameters_does_not_mutate_its_inputs() -> None:
+    http_options: dict[str, Any] = {
+        "headers": {"X-Corp": "1"},
+        "proxies": {"https": "http://proxy.example"},
+        "timeout": 30,
+    }
+    parameters = {"headers": {"Accept": "text/csv"}, "stream": True}
+    original_options = copy.deepcopy(http_options)
+    original_parameters = copy.deepcopy(parameters)
+
+    result = Endpoint.set_parameters(http_options, "token", None, None, parameters)
+
+    assert http_options == original_options
+    assert parameters == original_parameters
+    assert result["headers"]["Accept"] == "text/csv"
+    assert result["headers"]["X-Corp"] == "1"
+    assert result["headers"][TABLEAU_AUTH_HEADER] == "token"
+    assert result["stream"] is True
+    result["proxies"]["http"] = "http://other.example"
+    assert "http" not in http_options["proxies"]

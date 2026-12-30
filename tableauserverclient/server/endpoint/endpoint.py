@@ -79,9 +79,14 @@ class Endpoint:
 
     @staticmethod
     def set_parameters(http_options, auth_token, content, content_type, parameters) -> dict[str, Any]:
-        parameters = parameters or {}
-        parameters.update(http_options)
-        parameters["headers"] = dict(parameters.get("headers") or {})
+        # Copy everything that gets modified below, so neither the caller's parameters dict nor the
+        # server's http_options (including dict values such as headers, proxies and cookies) is mutated.
+        parameters = dict(parameters or {})
+        options = {key: dict(value) if isinstance(value, dict) else value for key, value in http_options.items()}
+        call_headers = parameters.get("headers") or {}
+        parameters.update(options)
+        # http_options headers win on a conflict; headers only given for this call are kept.
+        parameters["headers"] = {**call_headers, **(options.get("headers") or {})}
 
         if auth_token is not None:
             parameters["headers"][TABLEAU_AUTH_HEADER] = auth_token
