@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import requests
 import requests_mock
 
 import tableauserverclient as TSC
@@ -366,8 +367,6 @@ def test_stream_content_uses_configured_chunk_size(server: TSC.Server, monkeypat
 def test_populate_csv_does_not_buffer_body_before_streaming(server: TSC.Server, monkeypatch) -> None:
     # A text/csv response has an encoding, so logging it used to read Response.content and buffer the whole
     # body before the first chunk was yielded.
-    import requests
-
     content_reads: list[int] = []
     real_content = requests.Response.content
 

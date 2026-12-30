@@ -312,10 +312,9 @@ class Endpoint:
         # so that we do not attempt to log bytes and other binary data.
         loggable_response = f"Content type `{content_type}`"
         if stream:
-            # Reading `content` on a streamed response buffers the whole body before the caller's
-            # iter_content loop starts, so only the content type is reported.
-            pass
-        elif content_type == "application/octet-stream":
+            # Don't touch .content on a streamed response: it buffers the whole body.
+            return loggable_response
+        if content_type == "application/octet-stream":
             loggable_response = f"A stream of type {content_type} [Truncated File Contents]"
         elif server_response.encoding and len(server_response.content) > 0:
             loggable_response = helpers.strings.redact_xml(server_response.content.decode(server_response.encoding))
