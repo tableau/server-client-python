@@ -4,7 +4,7 @@ from typing import Generic, Protocol, TypeVar, TYPE_CHECKING
 from collections.abc import Iterable
 import urllib.parse
 
-from tableauserverclient.server.endpoint.endpoint import Endpoint, api
+from tableauserverclient.server.endpoint.endpoint import Endpoint, XML_CONTENT_TYPE, api
 from tableauserverclient.server.endpoint.exceptions import ServerResponseError
 from tableauserverclient.server.exceptions import EndpointUnavailableError
 from tableauserverclient.server import RequestFactory
@@ -167,7 +167,7 @@ class Tags(Endpoint):
 
     @property
     def baseurl(self):
-        return f"{self.parent_srv.baseurl}/tags"
+        return f"{self.parent_srv.baseurl}/sites/{self.parent_srv.site_id}/tags"
 
     @api(version="3.9")
     def batch_add(self, tags: Iterable[str] | str, content: content) -> set[str]:
@@ -188,8 +188,9 @@ class Tags(Endpoint):
         else:
             tag_set = set(tags)
 
-        url = f"{self.baseurl}:batchDelete"
+        url = f"{self.baseurl}:BatchDelete"
         # The batch delete XML is the same as the batch create XML.
         batch_delete_req = RequestFactory.Tag.batch_create(tag_set, content)
-        server_response = self.put_request(url, batch_delete_req)
-        return TagItem.from_response(server_response.content, self.parent_srv.namespace)
+        # The server answers with 204 No Content, so the tags can't be read from the response.
+        self.delete_request(url, batch_delete_req, XML_CONTENT_TYPE)
+        return tag_set
