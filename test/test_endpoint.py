@@ -171,3 +171,4 @@ def test_response_body_not_redacted_when_not_logged(server: TSC.Server, caplog: 
         with mock.patch("tableauserverclient.helpers.strings.redact_xml") as redact:
             endpoint.get_request(url)
     redact.assert_not_called()
+    assert "tsResponse" not in caplog.text

@@ -15,7 +15,7 @@ _CREDENTIAL_ELEMENTS = {"credentials", "connectionCredentials"}
 _SAFE_CREDENTIAL_ATTRIBUTES = {"name", "personalAccessTokenName", "isUat", "embed", "oAuth", "id"}
 
 # Outside credential elements, attributes and elements whose names contain one of these are replaced.
-_SENSITIVE_NAME_PARTS = ("password", "secret", "token", "jwt", "authorization")
+_SENSITIVE_NAME_PARTS = ("password", "passphrase", "secret", "token", "jwt", "authorization", "key", "cookie")
 
 
 def _local_name(name: str) -> str:

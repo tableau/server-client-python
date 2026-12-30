@@ -1,5 +1,7 @@
 from unittest import mock
 
+import pytest
+
 import tableauserverclient.server.request_factory as factory
 from tableauserverclient.helpers.strings import redact_xml
 from tableauserverclient.filesys_helpers import to_filename, make_download_path
@@ -117,6 +119,13 @@ def test_redact_unknown_credentials_attribute():
     redacted = redact_xml('<tsRequest><credentials name="u" newSecretField="UNKNOWN-SECRET"/></tsRequest>')
     assert redacted.find("UNKNOWN-SECRET") == -1, redacted
     assert redacted.find('name="u"') > 0, redacted
+
+
+@pytest.mark.parametrize("name", ["apiKey", "accessKey", "cookie", "passphrase"])
+def test_redact_key_cookie_and_passphrase_attributes(name: str) -> None:
+    redacted = redact_xml(f'<tsRequest><connection {name}="SENSITIVE-VALUE" serverAddress="db.example"/></tsRequest>')
+    assert "SENSITIVE-VALUE" not in redacted, redacted
+    assert "db.example" in redacted, redacted
 
 
 def test_redact_client_secret():

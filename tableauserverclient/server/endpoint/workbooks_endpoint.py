@@ -22,7 +22,6 @@ from tableauserverclient.filesys_helpers import (
     get_file_type,
     get_file_object_size,
 )
-from tableauserverclient.helpers import redact_xml
 from tableauserverclient.models import WorkbookItem, ConnectionItem, ViewItem, PaginationItem, JobItem, RevisionItem
 from tableauserverclient.server import RequestFactory
 
@@ -1000,8 +999,8 @@ class Workbooks(QuerysetEndpoint[WorkbookItem], TaggingMixin[WorkbookItem], Down
                 file_contents,
                 connections=connections,
             )
-        if logger.isEnabledFor(logging.DEBUG):
-            logger.debug(f"Request xml: {redact_xml(xml_request[:1000])} ")
+        # The body is a multipart payload that includes the workbook file, so it is not logged.
+        logger.debug(f"Publish request body: {len(xml_request)} bytes")
 
         # Send the publishing request to server
         try:
