@@ -4,6 +4,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from enum import IntEnum
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from defusedxml.ElementTree import fromstring
@@ -546,8 +547,21 @@ class UserItem:
             num_valid_lines = 0
             invalid_lines = []
             csv_file.seek(0)  # set to start of file in case it has been read earlier
-            line: str = csv_file.readline()
-            while line and line != "":
+
+            # A quoted field can contain a newline, so one CSV record can span several physical lines.
+            # Let csv.reader decide where each record ends and keep the raw text it consumed. Treating
+            # every physical line as a record would turn the continuation of a quoted password into a
+            # "username" and write it to the logs.
+            consumed: list[str] = []
+
+            def physical_lines() -> Iterator[str]:
+                for physical_line in iter(csv_file.readline, ""):
+                    consumed.append(physical_line)
+                    yield physical_line
+
+            for _ in csv.reader(physical_lines(), skipinitialspace=True):
+                line = "".join(consumed)
+                consumed.clear()
                 # Log only the username (column 0); the rest of the line contains the password (column 1) and other PII.
                 username = line.partition(",")[0].strip()
                 try:
@@ -557,7 +571,6 @@ class UserItem:
                 except Exception as exc:
                     logger.debug(f"Error parsing user {username}: {exc}")
                     invalid_lines.append(line if include_passwords else UserItem.CSVImport._mask_password_columns(line))
-                line = csv_file.readline()
             return num_valid_lines, invalid_lines
 
         # Number of columns masked in returned invalid lines, starting at the password column.

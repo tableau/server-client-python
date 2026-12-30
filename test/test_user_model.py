@@ -216,6 +216,36 @@ def test_quoted_comma_password_not_logged(caplog: pytest.LogCaptureFixture) -> N
     assert _mask_present(caplog.records)
 
 
+def test_quoted_newline_password_not_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """A quoted password that contains a newline is one record; its second line must not be read as a username."""
+    first = 'jsmith,"hunter2\n'
+    second = 'SECRETTAIL",John Smith,not-a-real-license,site,yes,jsmith@example.com\n'
+    good = "other,pw,Other Person,creator,system,yes,other@example.com\n"
+    test_data = _mock_file_content([first, second, good])
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        valid, invalid = TSC.UserItem.CSVImport.validate_file_for_import(test_data, logger)
+    assert valid == 1
+    assert len(invalid) == 1
+    assert invalid[0].startswith("jsmith,***,***,")
+    combined = "\n".join(record.getMessage() for record in caplog.records)
+    assert "hunter2" not in combined
+    assert "SECRETTAIL" not in combined
+    assert "hunter2" not in invalid[0]
+    assert "SECRETTAIL" not in invalid[0]
+
+
+def test_unterminated_quote_at_end_of_file_is_one_record(caplog: pytest.LogCaptureFixture) -> None:
+    lines = ['jsmith,"hunter2\n', "SECRETTAIL,John Smith,creator,system,yes,jsmith@example.com\n"]
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        valid, invalid = TSC.UserItem.CSVImport.validate_file_for_import(_mock_file_content(lines), logger)
+    # The unterminated quote swallows the rest of the file into one record, as an unmatched quote
+    # always has (see test_unmatched_quote_row_still_parses); the second line is never read as a username.
+    assert valid + len(invalid) == 1
+    combined = "\n".join(record.getMessage() for record in caplog.records)
+    assert "SECRETTAIL" not in combined
+    assert "hunter2" not in combined
+
+
 def test_include_passwords_returns_invalid_lines_verbatim() -> None:
     line = "jsmith,hunter2,John Smith,not-a-real-license,site,yes,jsmith@example.com\n"
     valid, invalid = TSC.UserItem.CSVImport.validate_file_for_import(
