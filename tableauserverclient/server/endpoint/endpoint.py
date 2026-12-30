@@ -117,6 +117,18 @@ def _host_and_port(url: str) -> str:
     return f"{host}:{port}" if port else host
 
 
+def _should_strip_credentials(session: Any, old_url: str, new_url: str) -> bool:
+    """Return True when a redirect from old_url to new_url must not carry the session's credentials.
+
+    Delegates to requests' Session.should_strip_auth, which does not read session state. A
+    session_factory may return an object that is not a requests.Session, so use a plain
+    Session for the decision in that case.
+    """
+    if not isinstance(session, requests.Session):
+        session = requests.Session()
+    return session.should_strip_auth(old_url, new_url)
+
+
 def _without_credentials(parameters: dict[str, Any]) -> dict[str, Any]:
     stripped = {k: v for k, v in parameters.items() if k not in _CREDENTIAL_PARAMETERS}
     stripped["headers"] = {
@@ -185,7 +197,10 @@ class Endpoint:
         proxies, verify and cert settings still apply; its auth, cookie jar and credential
         headers are not used. Non-credential session headers (for example Accept) are kept.
         Session.send stores the response's cookies in the session cookie jar, so the jar can
-        gain the other host's cookies; those cookies are not sent back to the original host.
+        gain the other host's cookies. The jar matches on domain and path, not port, so a
+        later request to the original host sends them when the redirect only changed the
+        port or scheme of the same host; they stay out of requests to the original host
+        when the redirect went to a different hostname.
         Session-level params and hooks are not applied on this path (TSC uses neither).
         """
         session = getattr(method, "__self__", None)
@@ -388,7 +403,7 @@ class Endpoint:
             # requests use the new address.
             # The two checks are separate on purpose: the promotion above only moves
             # an http address to its https form, while should_strip_auth gates credentials.
-            if not left_original_host and self.parent_srv.session.should_strip_auth(current_url, next_url):
+            if not left_original_host and _should_strip_credentials(self.parent_srv.session, current_url, next_url):
                 logger.warning(
                     f"Following redirect from host {_host_and_port(current_url)} to a different host "
                     f"{_host_and_port(next_url)}; not sending session credentials"

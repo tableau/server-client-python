@@ -813,3 +813,10 @@ def test_max_redirects_one_rejects_second_hop(signed_in_server: TSC.Server) -> N
         m.get(baseurl + "?v=2", status_code=302, headers={"Location": baseurl + "?v=3"})
         with pytest.raises(RedirectError, match="Exceeded 1 redirect hops"):
             signed_in_server.workbooks.get()
+
+
+def test_should_strip_credentials_does_not_need_a_requests_session() -> None:
+    from tableauserverclient.server.endpoint.endpoint import _should_strip_credentials
+
+    assert _should_strip_credentials(object(), "http://h/a", "https://other/a")
+    assert not _should_strip_credentials(object(), "http://h/a", "https://h/a")
