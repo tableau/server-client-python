@@ -29,17 +29,18 @@ class Config:
     # requests.iter_content buffers up to chunk_size before yielding, so on a
     # 1 Mbps link a 50 MB chunk means ~7 minutes before the first yield.
     # 1 MB is empirically a reasonable balance between per-chunk overhead and
-    # progressive-yield latency; callers who want a different tradeoff can
-    # tune via TSC_DOWNLOAD_CHUNK_SIZE_MB.
+    # progressive-yield latency; callers who want larger chunks can raise it
+    # via TSC_DOWNLOAD_CHUNK_SIZE_MB.
     #
     # No upper bound is enforced, but very large values (thousands of MB) will
     # OOM on constrained hosts because each chunk is buffered in memory before
     # it is written or yielded. Keep this under ~100 MB unless the caller has
     # specifically measured a benefit at higher values.
     #
-    # Bounds: values <= 0 or non-numeric input are treated as invalid and fall
-    # back to the 1 MB default; 0 or a negative chunk size would silently
-    # corrupt the output because iter_content interprets it as "read all".
+    # Bounds: the setting is a whole number of megabytes and 1 MB is the minimum.
+    # A value below 1, or one that is not an integer (for example 0.5 or "abc"),
+    # is read as 1 MB. A zero or negative chunk size would silently corrupt the
+    # output because iter_content interprets it as "read all".
     _DOWNLOAD_CHUNK_SIZE_MB_DEFAULT = 1
 
     @property

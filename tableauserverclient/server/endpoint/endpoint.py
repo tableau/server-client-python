@@ -179,7 +179,7 @@ class Endpoint:
         logger.debug(f"Server response from {url}")
         # uncomment the following to log full responses in debug mode
         # BE CAREFUL WHEN SHARING THESE RESULTS - MAY CONTAIN YOUR SENSITIVE DATA
-        # logger.debug(self.log_response_safely(server_response))
+        # logger.debug(self.log_response_safely(server_response, stream=bool(parameters.get("stream"))))
 
         return server_response
 
@@ -300,15 +300,16 @@ class Endpoint:
                 # anything else re-raise here
                 raise
 
-    def log_response_safely(self, server_response: "Response") -> str:
+    def log_response_safely(self, server_response: "Response", stream: bool = False) -> str:
         """Return a string that is safe to write to a log for a server response.
 
         An octet-stream response is described by its type only. A text response is decoded and passed through
         helpers.strings.redact_xml, so credentials are masked. Any other response is described by its content type.
 
         This is a supported helper for debugging and for callers such as tabcmd. _make_request does not call it,
-        because it reads the whole body: do not call it on a response requested with stream=True. To log full
-        responses while debugging, uncomment the line in _make_request that calls it.
+        because it reads the whole body. Pass stream=True for a response requested with stream=True: the helper then
+        describes the response by content type only and does not read the body. To log full responses while
+        debugging, uncomment the line in _make_request that calls it.
         """
         # Checking the content type header prevents eager evaluation of streaming requests.
         content_type = server_response.headers.get("Content-Type")
@@ -318,6 +319,9 @@ class Endpoint:
         # This check is to determine if the response is a text response (xml or otherwise)
         # so that we do not attempt to log bytes and other binary data.
         loggable_response = f"Content type `{content_type}`"
+        if stream:
+            # Don't touch .content on a streamed response: it buffers the whole body.
+            return loggable_response
         if content_type == "application/octet-stream":
             loggable_response = f"A stream of type {content_type} [Truncated File Contents]"
         elif server_response.encoding and len(server_response.content) > 0:
