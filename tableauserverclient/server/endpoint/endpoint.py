@@ -183,7 +183,7 @@ class Endpoint:
         server_response, url = self._follow_redirect_if_any(method, url, parameters, server_response)
         self._check_status(server_response, url)
 
-        loggable_response = self.log_response_safely(server_response)
+        loggable_response = self.log_response_safely(server_response, stream=bool(parameters.get("stream")))
         logger.debug(f"Server response from {url}")
         # uncomment the following to log full responses in debug mode
         # BE CAREFUL WHEN SHARING THESE RESULTS - MAY CONTAIN YOUR SENSITIVE DATA
@@ -308,7 +308,7 @@ class Endpoint:
                 # anything else re-raise here
                 raise
 
-    def log_response_safely(self, server_response: "Response") -> str:
+    def log_response_safely(self, server_response: "Response", stream: bool = False) -> str:
         # Checking the content type header prevents eager evaluation of streaming requests.
         content_type = server_response.headers.get("Content-Type")
 
@@ -317,6 +317,9 @@ class Endpoint:
         # This check is to determine if the response is a text response (xml or otherwise)
         # so that we do not attempt to log bytes and other binary data.
         loggable_response = f"Content type `{content_type}`"
+        if stream:
+            # Don't touch .content on a streamed response: it buffers the whole body.
+            return loggable_response
         if content_type == "application/octet-stream":
             loggable_response = f"A stream of type {content_type} [Truncated File Contents]"
         elif server_response.encoding and len(server_response.content) > 0:
