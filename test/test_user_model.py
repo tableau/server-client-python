@@ -1,3 +1,4 @@
+import csv
 import logging
 from unittest.mock import *
 import io
@@ -244,6 +245,30 @@ def test_unterminated_quote_at_end_of_file_is_one_record(caplog: pytest.LogCaptu
     combined = "\n".join(record.getMessage() for record in caplog.records)
     assert "SECRETTAIL" not in combined
     assert "hunter2" not in combined
+
+
+def test_unterminated_quote_masks_every_later_password_in_invalid_lines() -> None:
+    lines = ['a,"x\n', "b,SECRET2,n,bad,s,y,e\n", "c,SECRET3,n,bad,s,y,e\n"]
+    valid, invalid = TSC.UserItem.CSVImport.validate_file_for_import(_mock_file_content(lines), logger)
+    assert valid == 0
+    assert len(invalid) == 1
+    assert invalid[0].startswith("a,***")
+    assert "SECRET2" not in invalid[0]
+    assert "SECRET3" not in invalid[0]
+
+
+def test_record_over_the_csv_field_limit_is_reported_not_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    original_limit = csv.field_size_limit()
+    monkeypatch.setattr(csv, "field_size_limit", lambda *args: original_limit)
+    csv.field_size_limit(50)
+    try:
+        lines = ['a,"x\n'] + ["b,SECRET2,n,bad,s,y,e\n"] * 10
+        valid, invalid = TSC.UserItem.CSVImport.validate_file_for_import(_mock_file_content(lines), logger)
+    finally:
+        csv.field_size_limit(original_limit)
+    assert valid == 0
+    assert len(invalid) == 1
+    assert "SECRET2" not in invalid[0]
 
 
 def test_include_passwords_returns_invalid_lines_verbatim() -> None:

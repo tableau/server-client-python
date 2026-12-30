@@ -559,18 +559,26 @@ class UserItem:
                     consumed.append(physical_line)
                     yield physical_line
 
-            for _ in csv.reader(physical_lines(), skipinitialspace=True):
+            try:
+                for _ in csv.reader(physical_lines(), skipinitialspace=True):
+                    line = "".join(consumed)
+                    consumed.clear()
+                    # Log only the username (column 0); the rest of the line contains the password (column 1) and other PII.
+                    username = line.partition(",")[0].strip()
+                    try:
+                        logger.debug(f"Reading user {username}")
+                        UserItem.CSVImport._validate_import_line_or_throw(line, logger)
+                        num_valid_lines += 1
+                    except Exception as exc:
+                        logger.debug(f"Error parsing user {username}: {exc}")
+                        invalid_lines.append(
+                            line if include_passwords else UserItem.CSVImport._mask_password_columns(line)
+                        )
+            except csv.Error:
+                # A single record larger than csv's field limit. Report what was read of it as one invalid
+                # record; the rest of the file is not read.
                 line = "".join(consumed)
-                consumed.clear()
-                # Log only the username (column 0); the rest of the line contains the password (column 1) and other PII.
-                username = line.partition(",")[0].strip()
-                try:
-                    logger.debug(f"Reading user {username}")
-                    UserItem.CSVImport._validate_import_line_or_throw(line, logger)
-                    num_valid_lines += 1
-                except Exception as exc:
-                    logger.debug(f"Error parsing user {username}: {exc}")
-                    invalid_lines.append(line if include_passwords else UserItem.CSVImport._mask_password_columns(line))
+                invalid_lines.append(line if include_passwords else UserItem.CSVImport._mask_password_columns(line))
             return num_valid_lines, invalid_lines
 
         # Number of columns masked in returned invalid lines, starting at the password column.
@@ -582,11 +590,19 @@ class UserItem:
         def _mask_password_columns(line: str) -> str:
             body = line.rstrip("\r\n")
             ending = line[len(body) :]
-            fields = UserItem.CSVImport._parse_csv_line(body)
             first = UserItem.CSVImport.ColumnType.PASS.value
+            try:
+                fields = next(csv.reader([body], strict=True, skipinitialspace=True), [])
+                fields = list(map(str.strip, fields)) or [""]
+                masked_count = UserItem.CSVImport._MASKED_COLUMN_COUNT
+            except csv.Error:
+                # Not well-formed CSV (for example an unmatched quote that swallowed later rows), so the column
+                # positions can't be trusted. Keep only column 0 and mask the rest.
+                fields = list(map(str.strip, body.split(",")))
+                masked_count = len(fields)
             if len(fields) <= first:
                 return line
-            for i in range(first, min(first + UserItem.CSVImport._MASKED_COLUMN_COUNT, len(fields))):
+            for i in range(first, min(first + masked_count, len(fields))):
                 fields[i] = "***"
             output = io.StringIO()
             csv.writer(output, lineterminator="").writerow(fields)
