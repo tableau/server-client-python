@@ -20,6 +20,8 @@ from typing import (
     TypeVar,
     Union,
 )
+import requests
+from requests.structures import CaseInsensitiveDict
 from typing_extensions import Self
 
 from tableauserverclient.models.pagination_item import PaginationItem
@@ -88,6 +90,19 @@ def _same_host(current_url: str, next_url: str) -> bool:
     return (current.port or _DEFAULT_PORTS.get(current.scheme)) == (next_.port or _DEFAULT_PORTS.get(next_.scheme))
 
 
+def _host_and_port(url: str) -> str:
+    # hostname[:port] only: never userinfo, so URLs like https://user:pw@host stay out of logs
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"  # IPv6 literal
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    return f"{host}:{port}" if port else host
+
+
 def _without_credentials(parameters: dict[str, Any]) -> dict[str, Any]:
     stripped = {k: v for k, v in parameters.items() if k not in _CREDENTIAL_PARAMETERS}
     stripped["headers"] = {
@@ -145,6 +160,56 @@ class Endpoint:
             logger.debug(f"Error making request to server: {e}")
             raise e
         return response
+
+    def _blocking_request_without_session_credentials(self, method, url, parameters) -> "Response":
+        """Send one request on the method's session without the session's credentials.
+
+        Session.request merges session.auth, session.headers and the session cookie jar into
+        every request, which would put them back after _without_credentials removed them from
+        the per-request parameters. Build the prepared request directly instead (Request.prepare
+        does not consult the session) and hand it to Session.send. The session's adapters,
+        proxies, verify and cert settings still apply; its auth, cookie jar and credential
+        headers are not used, and the session is not modified. Non-credential session headers
+        (for example Accept) are kept.
+        """
+        session = getattr(method, "__self__", None)
+        if not isinstance(session, requests.Session):
+            session = self.parent_srv.session
+        method_name = getattr(method, "__name__", "REQUEST").upper()
+        options = dict(parameters)
+        headers = CaseInsensitiveDict(
+            {k: v for k, v in session.headers.items() if k.lower() not in _CREDENTIAL_HEADERS}
+        )
+        headers.update({k: v for k, v in (options.pop("headers", None) or {}).items() if v is not None})
+        request = requests.Request(
+            method_name,
+            url,
+            headers=headers,
+            files=options.pop("files", None),
+            data=options.pop("data", None),
+            json=options.pop("json", None),
+            params=options.pop("params", None),
+            hooks=options.pop("hooks", None),
+        )
+        prepared = request.prepare()
+        send_kwargs: dict[str, Any] = dict(
+            session.merge_environment_settings(
+                prepared.url,
+                options.pop("proxies", None) or {},
+                options.pop("stream", None),
+                options.pop("verify", None),
+                options.pop("cert", None),
+            )
+        )
+        send_kwargs["timeout"] = options.pop("timeout", None)
+        send_kwargs["allow_redirects"] = False
+        options.pop("allow_redirects", None)
+        if options:
+            raise TypeError(f"Unsupported request option(s) on a redirect hop: {', '.join(sorted(options))}")
+        logger.debug(
+            f"[{datetime.timestamp()}] Begin blocking request to {_host_and_port(url)} without session credentials"
+        )
+        return session.send(prepared, **send_kwargs)
 
     def send_request_while_show_progress_threaded(
         self, method, url, parameters={}, request_timeout=None
@@ -237,6 +302,7 @@ class Endpoint:
         # returned value. Callers doing forensic debugging on `.history` see
         # the same shape they would from requests' native follower.
         history: list["Response"] = []
+        left_original_host = False
         method_name = getattr(method, "__name__", "REQUEST").upper()
         for _ in range(max_hops):
             location = response.headers.get("Location")
@@ -292,22 +358,29 @@ class Endpoint:
                         self.parent_srv._server_address = new_address
                         logger.info(f"Server redirected to HTTPS; updated server address to {new_address}")
             # Method and body follow every redirect, so a sign_in redirected to
-            # another host still sends its credentials there (over https only,
-            # given the downgrade check above). Session credentials (the
-            # X-Tableau-Auth token, Authorization and Cookie headers, cookies
-            # and auth options) are only sent while the redirect stays on the
-            # same host; once a hop leaves it they are dropped for the rest of
-            # the chain.
-            if not _same_host(current_url, next_url):
+            # another host sends its credentials there. The downgrade check above
+            # refuses https -> http, so a request that started on https never goes
+            # out over plaintext; a request that started on http can follow an
+            # http redirect to another host in the clear. Credentials that belong to
+            # the session (the X-Tableau-Auth token, Authorization and Cookie headers,
+            # cookies and auth options, session.auth, session.headers and the session
+            # cookie jar) are only sent while the redirect stays on the same host.
+            # Once a hop leaves it, every later hop of the chain is sent without them.
+            if not left_original_host and not _same_host(current_url, next_url):
                 logger.warning(
-                    f"Following redirect from host {urlparse(current_url).netloc} to a different host "
-                    f"{urlparse(next_url).netloc}; not sending session credentials"
+                    f"Following redirect from host {_host_and_port(current_url)} to a different host "
+                    f"{_host_and_port(next_url)}; not sending session credentials"
                 )
                 parameters = _without_credentials(parameters)
+                left_original_host = True
             logger.debug(f"Following {response.status_code} redirect: {current_url} -> {next_url}")
             history.append(response)
             current_url = next_url
-            next_response = self._blocking_request(method, current_url, parameters)
+            next_response: "Response | Exception | None"
+            if left_original_host:
+                next_response = self._blocking_request_without_session_credentials(method, current_url, parameters)
+            else:
+                next_response = self._blocking_request(method, current_url, parameters)
             if next_response is None:
                 raise RuntimeError(f"No response after redirect to {current_url}")
             if isinstance(next_response, Exception):

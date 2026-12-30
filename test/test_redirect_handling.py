@@ -7,9 +7,11 @@ workbooks.get, etc.) through a `requests_mock` transport, so they exercise
 the same code path production traffic takes -- not the helper in isolation.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
+import requests
 import requests_mock
 
 import tableauserverclient as TSC
@@ -467,6 +469,167 @@ def test_cross_host_redirect_does_not_mutate_http_options() -> None:
         m.get("http://other.test/wb", text=_workbooks_get_xml())
         s.workbooks.get()
     assert s.http_options["headers"]["Authorization"] == "Basic abc"
+
+
+def _server_with_session_credentials() -> TSC.Server:
+    def factory():
+        session = requests.Session()
+        session.auth = ("session-user", "session-pw")
+        session.headers["Authorization-Proxy-Test"] = "kept"
+        session.headers["X-Tableau-Auth"] = "session-header-token"
+        session.headers["Cookie"] = "header_cookie=1"
+        session.headers["Accept"] = "application/xml"
+        session.cookies.set("jar_cookie", "1", domain="test", path="/")
+        session.cookies.set("other_jar_cookie", "1", domain="other.test", path="/")
+        return session
+
+    s = TSC.Server("http://test", False, session_factory=factory)
+    s.version = "3.10"
+    s._set_auth("site-id", "user-id", "auth-token", "")
+    return s
+
+
+def _credentials_on(request) -> dict:
+    return {
+        k.lower(): v for k, v in request.headers.items() if k.lower() in ("authorization", "x-tableau-auth", "cookie")
+    }
+
+
+def test_session_credentials_are_sent_to_the_original_host() -> None:
+    # precondition for the tests below: the session credentials do reach the first host
+    s = _server_with_session_credentials()
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert set(_credentials_on(seen[0])) == {"authorization", "x-tableau-auth", "cookie"}
+
+
+def test_cross_host_redirect_does_not_send_session_auth_headers_or_cookies() -> None:
+    s = _server_with_session_credentials()
+    seen: list = []
+    baseurl = s.workbooks.baseurl
+    with requests_mock.mock() as m:
+        m.get(baseurl, status_code=302, headers={"Location": "https://other.test/wb"})
+        m.get("https://other.test/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert len(seen) == 1
+    assert _credentials_on(seen[0]) == {}
+    # non-credential session headers still apply
+    assert seen[0].headers["Accept"] == "application/xml"
+
+
+def test_cookie_jar_alone_is_not_sent_across_hosts() -> None:
+    # no Cookie header on the session, so any Cookie header comes from the cookie jar
+    def factory():
+        session = requests.Session()
+        session.cookies.set("jar_cookie", "1", domain="other.test", path="/")
+        session.cookies.set("jar_cookie2", "1", domain="test", path="/")
+        return session
+
+    s = TSC.Server("http://test", False, session_factory=factory)
+    s.version = "3.10"
+    s._set_auth("site-id", "user-id", "auth-token", "")
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": "http://other.test/wb"})
+        m.get("http://other.test/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert "Cookie" not in seen[0].headers
+
+
+def test_session_credentials_stay_dropped_on_return_hop_and_different_port() -> None:
+    s = _server_with_session_credentials()
+    seen: list = []
+    baseurl = s.workbooks.baseurl
+    with requests_mock.mock() as m:
+        m.get(baseurl, status_code=302, headers={"Location": "http://other.test/wb"})
+        m.get("http://other.test/wb", status_code=302, headers={"Location": baseurl + "?back=1"})
+        m.get(baseurl + "?back=1", status_code=302, headers={"Location": "http://test:8443/wb"})
+        m.get("http://test:8443/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+        history = [r for r in m.request_history]
+    assert len(seen) == 1
+    assert _credentials_on(seen[0]) == {}
+    # the return hop to the original host also went out without credentials
+    assert _credentials_on(history[2]) == {}
+    # only the first request carried them
+    assert _credentials_on(history[0]) != {}
+
+
+def test_cross_host_redirect_does_not_send_session_auth_on_port_change() -> None:
+    s = _server_with_session_credentials()
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": "http://test:8443/wb"})
+        m.get("http://test:8443/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert _credentials_on(seen[0]) == {}
+
+
+def test_same_host_redirect_still_sends_session_credentials() -> None:
+    s = _server_with_session_credentials()
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": "https://test/wb"})
+        m.get("https://test/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks.get()
+    assert seen[0].headers["x-tableau-auth"] == "auth-token"
+    assert "Authorization" in seen[0].headers
+
+
+def test_cross_host_redirect_does_not_modify_the_session() -> None:
+    s = _server_with_session_credentials()
+    session = s.session
+    with requests_mock.mock() as m:
+        m.get(s.workbooks.baseurl, status_code=302, headers={"Location": "https://other.test/wb"})
+        m.get("https://other.test/wb", text=_workbooks_get_xml())
+        s.workbooks.get()
+    assert s.session is session
+    assert session.auth == ("session-user", "session-pw")
+    assert session.headers["Cookie"] == "header_cookie=1"
+    assert session.headers["X-Tableau-Auth"] == "session-header-token"
+    assert session.cookies.get("jar_cookie", domain="test", path="/") == "1"
+
+
+def test_cross_host_redirect_keeps_http_options_and_body() -> None:
+    proxies = {"https": "http://proxy.test:3128"}
+    s = TSC.Server("http://test", False, http_options={"timeout": 7, "proxies": proxies, "verify": False})
+    s.version = "3.10"
+    s._set_auth("site-id", "user-id", "auth-token", "")
+    seen: list = []
+    with requests_mock.mock() as m:
+        m.post(s.workbooks.baseurl, status_code=307, headers={"Location": "https://other.test/wb"})
+        m.post("https://other.test/wb", text=_capture_into(seen, _workbooks_get_xml()))
+        s.workbooks._make_request(
+            s.session.post, s.workbooks.baseurl, content=b"<body/>", auth_token="auth-token", content_type="text/xml"
+        )
+    assert seen[0].body == b"<body/>"
+    assert seen[0].headers["Content-Type"] == "text/xml"
+    assert seen[0].timeout == 7
+    assert seen[0].verify is False
+    assert seen[0].proxies.get("https") == "http://proxy.test:3128"
+    assert "x-tableau-auth" not in seen[0].headers
+
+
+def test_cross_host_redirect_warning_omits_userinfo(caplog: pytest.LogCaptureFixture) -> None:
+    s = TSC.Server("http://user:secretpw@test", False)
+    s.version = "3.10"
+    s._set_auth("site-id", "user-id", "auth-token", "")
+    with requests_mock.mock() as m:
+        m.get(requests_mock.ANY, text=_workbooks_get_xml())
+        m.get(
+            s.workbooks.baseurl,
+            status_code=302,
+            headers={"Location": "https://other-user:otherpw@other.test:8443/wb"},
+        )
+        with caplog.at_level(logging.WARNING, logger="TSC"):
+            s.workbooks.get()
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("test to a different host other.test:8443" in w for w in warnings)
+    assert "secretpw" not in caplog.text
+    assert "otherpw" not in caplog.text
+    assert "other-user" not in caplog.text
 
 
 # --- Location edge cases ----------------------------------------------------
