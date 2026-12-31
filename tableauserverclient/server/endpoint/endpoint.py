@@ -75,19 +75,32 @@ TABLEAU_AUTH_HEADER = "x-tableau-auth"
 USER_AGENT_HEADER = "User-Agent"
 
 
+def _normalized_host(parsed: ParseResult) -> str:
+    # The host without brackets or user info, lowercased (RFC 3986) except for an IPv6 zone ID, which names a
+    # network interface and can be case-sensitive. urlparse().hostname lowercases the zone ID, so read the host
+    # from the netloc.
+    host_and_port = parsed.netloc.rpartition("@")[2]
+    if host_and_port.startswith("["):
+        host = host_and_port[1:].partition("]")[0]
+    else:
+        host = host_and_port.partition(":")[0]
+    name, percent, zone = host.partition("%")
+    return name.lower() + percent + zone
+
+
 def _http_host_and_port(parsed: ParseResult) -> tuple[str, int]:
     # Lowercased hostname (RFC 3986) and port, with an implicit port read as 80,
     # so http://host and http://host:80 compare equal. urlparse does not
     # normalize IDN, so a unicode and a punycode spelling of one host compare
     # as different; that only means the address is not promoted.
-    return ((parsed.hostname or "").lower(), parsed.port or 80)
+    return (_normalized_host(parsed), parsed.port or 80)
 
 
 def _https_address(stored: ParseResult, target: ParseResult) -> str:
     # The stored http:// address with its scheme and host:port swapped for the
     # redirect target's, so a path prefix and any user info in the stored address
     # survive. An explicit :443 is dropped since it is the https default.
-    host = (target.hostname or "").lower()
+    host = _normalized_host(target)
     if ":" in host:  # IPv6 literal: urlparse strips the brackets
         host = f"[{host}]"
     port = f":{target.port}" if target.port and target.port != 443 else ""
@@ -372,8 +385,8 @@ class Endpoint:
             if current_scheme == "http" and next_scheme == "https":
                 current_parsed = urlparse(current_url)
                 next_parsed = urlparse(next_url)
-                current_host = (current_parsed.hostname or "").lower()
-                next_host = (next_parsed.hostname or "").lower()
+                current_host = _normalized_host(current_parsed)
+                next_host = _normalized_host(next_parsed)
                 if current_host and current_host == next_host:
                     old_address = self.parent_srv._server_address
                     old_parsed = urlparse(old_address)

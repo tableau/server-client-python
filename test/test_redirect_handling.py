@@ -820,3 +820,20 @@ def test_should_strip_credentials_does_not_need_a_requests_session() -> None:
 
     assert _should_strip_credentials(object(), "http://h/a", "https://other/a")
     assert not _should_strip_credentials(object(), "http://h/a", "https://h/a")
+
+
+@pytest.mark.parametrize(
+    "stored, target, expected",
+    [
+        ("http://[fe80::1%25ETH0]/x", "https://[fe80::1%25ETH0]/x", "https://[fe80::1%25ETH0]/x"),
+        ("http://[FE80::1%25Eth0]:8080/x", "https://[FE80::1%25Eth0]:8443/x", "https://[fe80::1%25Eth0]:8443/x"),
+        ("http://HOST.Example/x", "https://HOST.Example/x", "https://host.example/x"),
+    ],
+)
+def test_https_address_keeps_ipv6_zone_id_case(stored: str, target: str, expected: str) -> None:
+    from urllib.parse import urlparse
+
+    from tableauserverclient.server.endpoint.endpoint import _http_host_and_port, _https_address
+
+    assert _https_address(urlparse(stored), urlparse(target)) == expected
+    assert _http_host_and_port(urlparse(stored))[0] == _http_host_and_port(urlparse(target))[0]
