@@ -35,7 +35,8 @@ def _redact_any_type(xml: T, replacement: T, encoding=None) -> T:
     except Exception:
         # Not parseable (truncated, multipart, not xml): we can't tell which parts are safe, so log none of it.
         return replacement
-    for element in root.iter():
+    # list() because a sensitive element below drops its children while we walk.
+    for element in list(root.iter()):
         tag = _local_name(element.tag)
         is_credential_element = tag in _CREDENTIAL_ELEMENTS
         for attribute in element.attrib:
@@ -45,7 +46,11 @@ def _redact_any_type(xml: T, replacement: T, encoding=None) -> T:
                     element.attrib[attribute] = _REDACTED
             elif _is_sensitive(name):
                 element.attrib[attribute] = _REDACTED
-        if element.text and _is_sensitive(tag):
+        if _is_sensitive(tag) and (element.text or len(element)):
+            # The secret can sit in a child element or in text after one, as in
+            # <token><value>SECRET</value></token>, so treat the whole element as one value.
+            for child in list(element):
+                element.remove(child)
             element.text = _REDACTED
     # tostring returns bytes unless an encoding value is passed; cast since
     # the callers pass encoding="unicode" for str and None for bytes

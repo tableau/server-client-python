@@ -128,6 +128,28 @@ def test_redact_key_cookie_and_passphrase_attributes(name: str) -> None:
     assert "db.example" in redacted, redacted
 
 
+@pytest.mark.parametrize(
+    "xml",
+    [
+        "<tsRequest><token><value>NESTED-SECRET</value></token></tsRequest>",
+        "<tsRequest><token>NESTED-<b>X</b>SECRET</token></tsRequest>",
+        "<tsRequest><authorization>Bearer <span/>NESTED-SECRET</authorization></tsRequest>",
+        "<tsRequest><password><a><b>NESTED-SECRET</b></a></password></tsRequest>",
+    ],
+)
+def test_redact_sensitive_element_with_child_content(xml: str) -> None:
+    redacted = redact_xml(xml)
+    assert "NESTED-SECRET" not in redacted, redacted
+    assert "SECRET" not in redacted, redacted
+
+
+def test_redact_sensitive_element_keeps_siblings_and_empty_elements() -> None:
+    redacted = redact_xml('<tsRequest><token><value>S</value></token><site name="s"/><password/></tsRequest>')
+    assert '<site name="s" />' in redacted, redacted
+    assert "<password />" in redacted, redacted
+    assert "<value>" not in redacted, redacted
+
+
 def test_redact_client_secret():
     redacted = redact_xml(
         '<tsRequest><site><openIDConnect clientId="id" clientSecret="CLIENT-SECRET"/></site></tsRequest>'
