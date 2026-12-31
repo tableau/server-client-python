@@ -20,6 +20,7 @@ VIRTUAL_CONNECTION_POPULATE_CONNECTIONS = ASSET_DIR / "virtual_connection_popula
 VIRTUAL_CONNECTION_POPULATE_CONNECTIONS2 = ASSET_DIR / "virtual_connection_populate_connections2.xml"
 VC_DB_CONN_UPDATE = ASSET_DIR / "virtual_connection_database_connection_update.xml"
 VIRTUAL_CONNECTION_DOWNLOAD = ASSET_DIR / "virtual_connections_download.xml"
+VIRTUAL_CONNECTION_DOWNLOAD_WITH_TAGS = ASSET_DIR / "virtual_connections_download_with_tags.xml"
 VIRTUAL_CONNECTION_UPDATE = ASSET_DIR / "virtual_connections_update.xml"
 VIRTUAL_CONNECTION_REVISIONS = ASSET_DIR / "virtual_connections_revisions.xml"
 VIRTUAL_CONNECTION_PUBLISH = ASSET_DIR / "virtual_connections_publish.xml"
@@ -151,6 +152,43 @@ def test_virtual_connection_get_by_id(server: TSC.Server) -> None:
     assert vconn.id == "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
     assert "policyCollection" in vconn.content
     assert "revision" in vconn.content
+
+
+def test_get_by_id_then_update_tags_sends_the_diff(server: TSC.Server) -> None:
+    """A fetched item's tags snapshot feeds update_tags: removing one tag and adding another sends exactly that."""
+    server.version = "3.30"
+    vconn_id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
+    base = server.virtual_connections.baseurl
+    with requests_mock.mock() as m:
+        m.get(f"{base}/{vconn_id}", text=VIRTUAL_CONNECTION_DOWNLOAD_WITH_TAGS.read_text())
+        m.put(f"{base}/{vconn_id}/tags", text=VIRTUAL_CONNECTION_ADD_TAGS.read_text())
+        m.delete(f"{base}/{vconn_id}/tags/certified", status_code=204)
+
+        vconn = server.virtual_connections.get_by_id(vconn_id)
+        assert vconn.tags == {"finance", "certified"}
+        vconn.tags.discard("certified")
+        vconn.tags.add("archived")
+        server.virtual_connections.update_tags(vconn)
+
+        deletes = [r for r in m.request_history if r.method == "DELETE"]
+        puts = [r for r in m.request_history if r.method == "PUT"]
+        assert [r.url for r in deletes] == [f"{base}/{vconn_id}/tags/certified"]
+        assert {tag.get("label") for tag in fromstring(puts[0].text).findall("./tags/tag")} == {"archived"}
+
+
+def test_get_by_id_without_tags_then_update_tags_refuses(server: TSC.Server) -> None:
+    """When the Get response carries no <tags>, update_tags refuses instead of diffing against an empty snapshot."""
+    server.version = "3.30"
+    vconn_id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
+    base = server.virtual_connections.baseurl
+    with requests_mock.mock() as m:
+        m.get(f"{base}/{vconn_id}", text=VIRTUAL_CONNECTION_DOWNLOAD.read_text())
+        vconn = server.virtual_connections.get_by_id(vconn_id)
+        vconn.tags = {"x"}
+        calls_before = m.call_count
+        with pytest.raises(ValueError, match="not fetched"):
+            server.virtual_connections.update_tags(vconn)
+        assert m.call_count == calls_before
 
 
 def test_virtual_connection_update(server: TSC.Server) -> None:
