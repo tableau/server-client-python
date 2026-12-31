@@ -18,6 +18,7 @@ from tableauserverclient.server.endpoint.groupsets_endpoint import GroupSets
 from tableauserverclient.server.endpoint.jobs_endpoint import Jobs
 from tableauserverclient.server.endpoint.linked_tasks_endpoint import LinkedTasks
 from tableauserverclient.server.endpoint.metadata_endpoint import Metadata
+from tableauserverclient.server.endpoint.mcp_site_settings_endpoint import McpSiteSettings
 from tableauserverclient.server.endpoint.metrics_endpoint import Metrics
 from tableauserverclient.server.endpoint.oidc_endpoint import OIDC
 from tableauserverclient.server.endpoint.projects_endpoint import Projects
@@ -57,6 +58,7 @@ __all__ = [
     "Jobs",
     "LinkedTasks",
     "Metadata",
+    "McpSiteSettings",
     "Metrics",
     "OIDC",
     "Projects",
