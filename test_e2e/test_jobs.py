@@ -19,24 +19,31 @@ SAMPLE_DATASOURCE = ASSETS_DIR / "WorldIndicators.tdsx"
 
 pytestmark = pytest.mark.e2e
 
-# Server error code returned when a workbook cannot be refreshed (for example, it has no extract).
-REFRESH_NOT_SUPPORTED_CODE = "403180"
+# Server error codes that mean this server or site cannot run the refresh, so the test cannot apply.
+REFRESH_UNAVAILABLE_CODES = {
+    "403180": "The workbook cannot be refreshed on this server (for example, it has no extract)",
+    "409082": "The site is configured to prevent users from running jobs manually",
+}
 
 
-def _refresh_workbook_or_skip(server, workbook):
-    """Queue a workbook refresh; skip only when the server reports the known unsupported-refresh code.
+def _refresh_or_skip(refresh, item):
+    """Queue a refresh; skip only when the server reports one of the known unavailable-refresh codes.
 
     Any other ServerResponseError propagates so a regression in refresh() fails the test.
     """
     try:
-        job = server.workbooks.refresh(workbook)
+        job = refresh(item)
     except ServerResponseError as e:
-        if e.code == REFRESH_NOT_SUPPORTED_CODE:
-            pytest.skip(f"Workbook does not support refresh on this server: {e}")
+        if e.code in REFRESH_UNAVAILABLE_CODES:
+            pytest.skip(f"{REFRESH_UNAVAILABLE_CODES[e.code]}: {e}")
         raise
     if job is None:
         pytest.skip("Duplicate refresh job already queued — skipping")
     return job
+
+
+def _refresh_workbook_or_skip(server, workbook):
+    return _refresh_or_skip(server.workbooks.refresh, workbook)
 
 
 @pytest.fixture(scope="module")
@@ -104,10 +111,7 @@ def test_jobs_get_by_id(server, project_id):
 
 def test_datasource_refresh_job_completes(server, datasource):
     """datasources.refresh() returns a job that completes successfully."""
-    job = server.datasources.refresh(datasource)
-    if job is None:
-        pytest.skip("Duplicate refresh job already queued — skipping")
-    assert job is not None
+    job = _refresh_or_skip(server.datasources.refresh, datasource)
     assert job.id is not None
     completed_job = server.jobs.wait_for_job(job, timeout=300)
     assert completed_job.finish_code in (TSC.JobItem.FinishCode.Success, TSC.JobItem.FinishCode.Completed)

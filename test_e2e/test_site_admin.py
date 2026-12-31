@@ -22,6 +22,19 @@ SAMPLE_DATASOURCE = ASSETS_DIR / "WorldIndicators.tdsx"
 
 pytestmark = pytest.mark.e2e_admin
 
+# Server error code returned when a site administrator tries to create a schedule.
+SCHEDULE_REQUIRES_SYSTEM_ADMIN_CODE = "403061"
+
+
+def _create_schedule_or_skip(server_admin, schedule):
+    """Create a schedule; skip only when the server reports that creating schedules needs a system administrator."""
+    try:
+        return server_admin.schedules.create(schedule)
+    except TSC.ServerResponseError as e:
+        if e.code == SCHEDULE_REQUIRES_SYSTEM_ADMIN_CODE:
+            pytest.skip(f"Creating schedules needs a system administrator: {e}")
+        raise
+
 
 # ---------------------------------------------------------------------------
 # Schedules
@@ -38,7 +51,7 @@ def test_schedule_create_and_delete(server_admin):
         execution_order=TSC.ScheduleItem.ExecutionOrder.Parallel,
         interval_item=interval,
     )
-    schedule = server_admin.schedules.create(schedule)
+    schedule = _create_schedule_or_skip(server_admin, schedule)
     try:
         assert schedule.id is not None
         fetched = server_admin.schedules.get_by_id(schedule.id)
@@ -58,7 +71,7 @@ def test_schedule_add_workbook(server_admin, admin_project_id):
         execution_order=TSC.ScheduleItem.ExecutionOrder.Serial,
         interval_item=interval,
     )
-    schedule = server_admin.schedules.create(schedule)
+    schedule = _create_schedule_or_skip(server_admin, schedule)
     wb = None
     try:
         wb = TSC.WorkbookItem(name=_unique("tsc-e2e-sched-wb"), project_id=admin_project_id)
