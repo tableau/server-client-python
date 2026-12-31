@@ -9,6 +9,7 @@ import requests_mock
 import tableauserverclient as TSC
 from tableauserverclient.datetime_helpers import parse_datetime
 from tableauserverclient.models.virtual_connection_item import VirtualConnectionItem
+from tableauserverclient.server.endpoint.exceptions import MissingRequiredFieldError
 from tableauserverclient.server.exceptions import EndpointUnavailableError
 
 ASSET_DIR = Path(__file__).parent / "assets"
@@ -531,11 +532,10 @@ def test_delete_permission_mixed_old_and_new_keywords(
     "call",
     [
         lambda ep, vc, rule: ep.populate_connections(vc),
-        lambda ep, vc, rule: ep.populate_permissions(vc),
         lambda ep, vc, rule: ep.add_permissions(vc, [rule]),
         lambda ep, vc, rule: ep.delete_permission(vc, rule),
     ],
-    ids=["populate_connections", "populate_permissions", "add_permissions", "delete_permission"],
+    ids=["populate_connections", "add_permissions", "delete_permission"],
 )
 class TestGuardedMethodsRequireId:
     def test_item_without_id_raises_before_request(self, server: TSC.Server, perm_rule, call) -> None:
@@ -555,6 +555,14 @@ class TestGuardedMethodsRequireId:
             with pytest.raises(ValueError, match="Expected a VirtualConnectionItem, got str"):
                 call(server.virtual_connections, "21778de4-b7b9-44bc-a599-1506a2639ace", perm_rule)
             assert m.call_count == 0
+
+
+def test_populate_permissions_without_id_raises_missing_required_field(server: TSC.Server) -> None:
+    """populate_permissions keeps the shared permissions endpoint's error for an item with no id."""
+    with requests_mock.mock() as m:
+        with pytest.raises(MissingRequiredFieldError):
+            server.virtual_connections.populate_permissions(VirtualConnectionItem("vconn"))
+        assert m.call_count == 0
 
 
 def test_populate_connections_without_id_does_not_install_fetcher(server: TSC.Server) -> None:

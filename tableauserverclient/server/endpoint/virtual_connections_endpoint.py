@@ -485,7 +485,6 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         >>> for rule in vc.permissions:
         ...     print(rule)
         """
-        _require_item_id(virtual_connection)
         self._permissions.populate(virtual_connection)
 
     @api(version="3.22")
