@@ -21,6 +21,7 @@ from typing import (
     TypeVar,
     Union,
 )
+from requests.structures import CaseInsensitiveDict
 from typing_extensions import Self
 
 from tableauserverclient.config import BYTES_PER_MB, config
@@ -89,8 +90,11 @@ class Endpoint:
         options = {key: dict(value) if isinstance(value, dict) else value for key, value in http_options.items()}
         call_headers = parameters.get("headers") or {}
         parameters.update(options)
-        # http_options headers win on a conflict; headers only given for this call are kept.
-        parameters["headers"] = {**call_headers, **(options.get("headers") or {})}
+        # Header names are case-insensitive, so merge into a CaseInsensitiveDict: http_options headers win on a
+        # conflict whatever the spelling; headers only given for this call are kept.
+        headers = CaseInsensitiveDict(call_headers)
+        headers.update(options.get("headers") or {})
+        parameters["headers"] = headers
 
         if auth_token is not None:
             parameters["headers"][TABLEAU_AUTH_HEADER] = auth_token
@@ -106,7 +110,7 @@ class Endpoint:
     def set_user_agent(parameters):
         if "headers" not in parameters:
             parameters["headers"] = {}
-        if USER_AGENT_HEADER not in parameters["headers"]:
+        if not any(name.lower() == USER_AGENT_HEADER.lower() for name in parameters["headers"]):
             if USER_AGENT_HEADER in parameters:
                 parameters["headers"][USER_AGENT_HEADER] = parameters[USER_AGENT_HEADER]
             else:

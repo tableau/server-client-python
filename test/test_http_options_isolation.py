@@ -3,6 +3,7 @@ from typing import Any
 from pathlib import Path
 
 import requests
+import requests.structures
 import requests_mock
 from requests.auth import HTTPBasicAuth
 
@@ -102,3 +103,27 @@ def test_set_parameters_passes_non_dict_options_through_unchanged() -> None:
     assert result["cookies"] is cookie_jar
     assert result["auth"] is auth
     assert result["timeout"] == 30
+
+
+def test_header_names_merge_case_insensitively() -> None:
+    http_options = {"headers": {"Content-Type": "application/json", "X-Corp": "1"}}
+    call_headers = requests.structures.CaseInsensitiveDict({"x-corp": "call", "Accept": "text/xml"})
+
+    result = Endpoint.set_parameters(http_options, "token", None, "text/xml", {"headers": call_headers})
+
+    headers = result["headers"]
+    assert headers["content-type"] == "text/xml"
+    assert headers["x-corp"] == "1"
+    assert headers["accept"] == "text/xml"
+    assert sum(name.lower() == "content-type" for name in headers) == 1
+    assert sum(name.lower() == "x-corp" for name in headers) == 1
+    assert call_headers == {"x-corp": "call", "Accept": "text/xml"}
+    assert http_options == {"headers": {"Content-Type": "application/json", "X-Corp": "1"}}
+
+
+def test_user_agent_set_by_the_caller_is_kept_in_any_case() -> None:
+    result = Endpoint.set_parameters({}, None, None, None, {"headers": {"user-agent": "mine"}})
+
+    headers = result["headers"]
+    assert headers["User-Agent"] == "mine"
+    assert sum(name.lower() == "user-agent" for name in headers) == 1
