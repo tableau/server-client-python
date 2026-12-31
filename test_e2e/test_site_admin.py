@@ -59,14 +59,16 @@ def test_schedule_add_workbook(server_admin, admin_project_id):
         interval_item=interval,
     )
     schedule = server_admin.schedules.create(schedule)
-    wb = TSC.WorkbookItem(name=_unique("tsc-e2e-sched-wb"), project_id=admin_project_id)
-    wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
+    wb = None
     try:
+        wb = TSC.WorkbookItem(name=_unique("tsc-e2e-sched-wb"), project_id=admin_project_id)
+        wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
         server_admin.schedules.add_to_schedule(schedule.id, wb)
         tasks, _ = server_admin.tasks.get()
         assert any(getattr(t, "schedule_id", None) == schedule.id for t in tasks)
     finally:
-        server_admin.workbooks.delete(wb.id)
+        if wb is not None and wb.id is not None:
+            server_admin.workbooks.delete(wb.id)
         server_admin.schedules.delete(schedule.id)
 
 
@@ -142,14 +144,16 @@ def test_workbook_move_project(server_admin, admin_project_id):
     dest_name = _unique("tsc-e2e-dest-proj")
     dest = TSC.ProjectItem(name=dest_name)
     dest = server_admin.projects.create(dest)
-    wb = TSC.WorkbookItem(name=_unique("tsc-e2e-move-wb"), project_id=admin_project_id)
-    wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
+    wb = None
     try:
+        wb = TSC.WorkbookItem(name=_unique("tsc-e2e-move-wb"), project_id=admin_project_id)
+        wb = server_admin.workbooks.publish(wb, SAMPLE_WORKBOOK, TSC.Server.PublishMode.Overwrite)
         wb.project_id = dest.id
         updated = server_admin.workbooks.update(wb)
         assert updated.project_id == dest.id
     finally:
-        server_admin.workbooks.delete(wb.id)
+        if wb is not None and wb.id is not None:
+            server_admin.workbooks.delete(wb.id)
         server_admin.projects.delete(dest.id)
 
 
