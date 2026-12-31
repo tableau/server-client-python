@@ -30,7 +30,7 @@ class VirtualConnectionItem:
         self.content: dict[str, dict] | None = None
         self.certification_note: str | None = None
         # Tags are parsed from List and Get responses that carry a <tags>
-        # element (REST API 3.30). ``_initial_tags`` stays None until a
+        # element (Tableau Server 2026.2, REST API 3.29). ``_initial_tags`` stays None until a
         # response supplies that element, so update_tags can tell "no tags
         # on the server" apart from "tags were never fetched".
         # add_tags / delete_tags work without it.

@@ -52,7 +52,7 @@ def test_from_xml(server: TSC.Server) -> None:
     assert virtual_connection.name == "vconn"
     assert virtual_connection.updated_at == parse_datetime("2024-06-18T09:00:00Z")
     assert virtual_connection.webpage_url == "https://test/#/site/site-name/virtualconnections/3"
-    # Response element carries <tags> since Tableau Server 2026.2 (API 3.30);
+    # Response element carries <tags> since Tableau Server 2026.2 (API 3.29);
     # empty when the VC has no tags.
     assert virtual_connection.tags == set()
     assert virtual_connection._initial_tags == set()
@@ -156,7 +156,7 @@ def test_virtual_connection_get_by_id(server: TSC.Server) -> None:
 
 def test_get_by_id_then_update_tags_sends_the_diff(server: TSC.Server) -> None:
     """A fetched item's tags snapshot feeds update_tags: removing one tag and adding another sends exactly that."""
-    server.version = "3.30"
+    server.version = "3.29"
     vconn_id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
     base = server.virtual_connections.baseurl
     with requests_mock.mock() as m:
@@ -178,7 +178,7 @@ def test_get_by_id_then_update_tags_sends_the_diff(server: TSC.Server) -> None:
 
 def test_get_by_id_without_tags_then_update_tags_refuses(server: TSC.Server) -> None:
     """When the Get response carries no <tags>, update_tags refuses instead of diffing against an empty snapshot."""
-    server.version = "3.30"
+    server.version = "3.29"
     vconn_id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
     base = server.virtual_connections.baseurl
     with requests_mock.mock() as m:
@@ -321,7 +321,7 @@ def test_update_tags_diff_round_trip(server: TSC.Server) -> None:
     {a,c,e}. Expected calls: PUT /tags with {e} (the add-set, per
     TaggingMixin.update_tags diff), DELETE /tags/b, DELETE /tags/d.
     """
-    server.version = "3.30"  # update_tags requires 3.30 (see @api decorator)
+    server.version = "3.29"  # update_tags requires 3.29 (see @api decorator)
     vconn_id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
     tags_url = f"{server.virtual_connections.baseurl}/{vconn_id}/tags"
     add_tags_response = VIRTUAL_CONNECTION_ADD_TAGS.read_text()
@@ -384,7 +384,7 @@ def test_from_xml_ignores_nested_tags_element(server: TSC.Server) -> None:
 
 
 def test_update_tags_requires_fetched_tags(server: TSC.Server) -> None:
-    server.version = "3.30"
+    server.version = "3.29"
     vconn = VirtualConnectionItem("vconn")
     vconn._id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
     vconn.tags = {"a"}
@@ -395,15 +395,15 @@ def test_update_tags_requires_fetched_tags(server: TSC.Server) -> None:
 
 
 def test_update_tags_requires_id(server: TSC.Server) -> None:
-    server.version = "3.30"
+    server.version = "3.29"
     vconn = VirtualConnectionItem("vconn")
     vconn._initial_tags = set()
     with pytest.raises(ValueError, match="no id"):
         server.virtual_connections.update_tags(vconn)
 
 
-def test_update_tags_unsupported_below_3_30(server: TSC.Server) -> None:
-    server.version = "3.29"
+def test_update_tags_unsupported_below_3_29(server: TSC.Server) -> None:
+    server.version = "3.28"
     vconn = VirtualConnectionItem("vconn")
     vconn._id = "8fd7cc02-bb55-4d15-b8b1-9650239efe79"
     vconn._initial_tags = set()

@@ -598,7 +598,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         """
         return super().delete_tags(virtual_connection, tags)
 
-    @api(version="3.30")
+    @api(version="3.29")
     def update_tags(self, virtual_connection: VirtualConnectionItem) -> None:
         """Push local tag edits to the server as add / delete calls.
 
@@ -613,7 +613,7 @@ class VirtualConnections(QuerysetEndpoint[VirtualConnectionItem], TaggingMixin):
         virtual_connection : VirtualConnectionItem
             The virtual connection whose tags to synchronize. It must come
             from a response that includes a ``<tags>`` element (``get`` or
-            ``get_by_id`` on REST API 3.30 or later) and must have an ``id``.
+            ``get_by_id`` on REST API 3.29 or later) and must have an ``id``.
 
         Returns
         -------
