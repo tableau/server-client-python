@@ -470,3 +470,20 @@ def test_max_redirects_one_rejects_second_hop(signed_in_server: TSC.Server) -> N
         m.get(baseurl + "?v=2", status_code=302, headers={"Location": baseurl + "?v=3"})
         with pytest.raises(RedirectError, match="Exceeded 1 redirect hops"):
             signed_in_server.workbooks.get()
+
+
+@pytest.mark.parametrize(
+    "stored, target, expected",
+    [
+        ("http://[fe80::1%25ETH0]/x", "https://[fe80::1%25ETH0]/x", "https://[fe80::1%25ETH0]/x"),
+        ("http://[FE80::1%25Eth0]:8080/x", "https://[FE80::1%25Eth0]:8443/x", "https://[fe80::1%25Eth0]:8443/x"),
+        ("http://HOST.Example/x", "https://HOST.Example/x", "https://host.example/x"),
+    ],
+)
+def test_https_address_keeps_ipv6_zone_id_case(stored: str, target: str, expected: str) -> None:
+    from urllib.parse import urlparse
+
+    from tableauserverclient.server.endpoint.endpoint import _http_host_and_port, _https_address
+
+    assert _https_address(urlparse(stored), urlparse(target)) == expected
+    assert _http_host_and_port(urlparse(stored))[0] == _http_host_and_port(urlparse(target))[0]
