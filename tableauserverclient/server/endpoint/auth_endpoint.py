@@ -122,11 +122,7 @@ class Auth(Endpoint):
         return Auth.contextmgr(self.sign_out)
 
     def _probe_parameters(self) -> dict[str, Any]:
-        options = dict(self.parent_srv.http_options)
-        headers = options.get("headers")
-        if isinstance(headers, dict):
-            options["headers"] = dict(headers)
-        parameters = Endpoint.set_parameters(options, None, None, None, {"allow_redirects": False})
+        parameters = Endpoint.set_parameters(self.parent_srv.http_options, None, None, None, {"allow_redirects": False})
         # The probe has to see the redirect itself. A caller's allow_redirects
         # setting would hide it inside requests.
         parameters["allow_redirects"] = False
