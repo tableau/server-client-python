@@ -1,9 +1,12 @@
+import warnings
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 import requests_mock
 
 import tableauserverclient as TSC
+from tableauserverclient.server.request_factory import RequestFactory
 
 TEST_ASSET_DIR = Path(__file__).parent / "assets"
 
@@ -106,7 +109,7 @@ def test_populate_data_quality_warning(server):
         assert str(first_dqw.updated_at) == "2021-04-09 18:39:54+00:00"
 
 
-def test_delete_table_default_permissions_accepts_a_list(server):
+def _two_default_table_rules(server, m):
     database = TSC.DatabaseItem("test")
     database._id = "0448d2ed-590d-4fa0-b272-a2a8a24555b5"
     group_a = "c8f2773a-c83a-11e8-8c8f-33e6d787b506"
@@ -121,22 +124,159 @@ def test_delete_table_default_permissions_accepts_a_list(server):
             capabilities={TSC.Permission.Capability.Write: TSC.Permission.Mode.Deny},
         ),
     ]
+    m.delete(
+        f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/{group_a}/Read/Allow",
+        status_code=204,
+    )
+    m.delete(
+        f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/{group_b}/Write/Deny",
+        status_code=204,
+    )
+    return database, rules
 
+
+def test_delete_table_default_permissions_accepts_a_list(server):
+    with requests_mock.mock() as m, warnings.catch_warnings():
+        warnings.simplefilter("error")
+        database, rules = _two_default_table_rules(server, m)
+        server.databases.delete_table_default_permissions(database, rules)
+        assert m.call_count == 2
+
+
+def test_delete_table_default_permissions_list_in_swapped_order_warns(server):
     with requests_mock.mock() as m:
-        m.delete(
-            f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/{group_a}/Read/Allow",
-            status_code=204,
-        )
-        m.delete(
-            f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/{group_b}/Write/Deny",
-            status_code=204,
-        )
-        server.databases.delete_table_default_permissions(rules, database)
-
-    assert m.call_count == 2
+        database, rules = _two_default_table_rules(server, m)
+        with pytest.warns(DeprecationWarning, match="deprecated") as record:
+            server.databases.delete_table_default_permissions(rules, database)
+        assert m.call_count == 2
+    assert record[0].filename == __file__
 
 
 def test_delete(server):
     with requests_mock.mock() as m:
         m.delete(server.databases.baseurl + "/0448d2ed-590d-4fa0-b272-a2a8a24555b5", status_code=204)
         server.databases.delete("0448d2ed-590d-4fa0-b272-a2a8a24555b5")
+
+
+def test_populate_tables_not_supported(server):
+    database = TSC.DatabaseItem("test")
+    database._id = "23591f2c-4802-4d6a-9e28-574a8ea9bc4c"
+    with pytest.raises(NotImplementedError, match="Metadata API"):
+        server.databases.populate_tables(database)
+
+
+def _delete_table_default_permission_setup(server, m):
+    database = TSC.DatabaseItem("test")
+    database._id = "0448d2ed-590d-4fa0-b272-a2a8a24555b5"
+    rule = TSC.PermissionsRule(
+        grantee=TSC.GroupItem.as_reference("5e5e1978-71fa-11e4-87dd-7382f5c437af"),
+        capabilities={TSC.Permission.Capability.Read: TSC.Permission.Mode.Allow},
+    )
+    url = (
+        f"{server.databases.baseurl}/{database.id}/default-permissions/tables/groups/"
+        "5e5e1978-71fa-11e4-87dd-7382f5c437af/Read/Allow"
+    )
+    m.delete(url, status_code=204)
+    return database, rule
+
+
+def test_delete_table_default_permissions(server):
+    with requests_mock.mock() as m, warnings.catch_warnings():
+        warnings.simplefilter("error")
+        database, rule = _delete_table_default_permission_setup(server, m)
+        server.databases.delete_table_default_permissions(database, rule)
+        assert m.call_count == 1
+
+
+def test_delete_table_default_permissions_swapped_arguments_warns(server):
+    with requests_mock.mock() as m:
+        database, rule = _delete_table_default_permission_setup(server, m)
+        with pytest.warns(DeprecationWarning, match="deprecated") as record:
+            server.databases.delete_table_default_permissions(rule, database)
+        assert m.call_count == 1
+    assert record[0].filename == __file__
+
+
+def test_update_req_omits_unset_fields() -> None:
+    item = TSC.DatabaseItem("test")
+    xml = ET.fromstring(RequestFactory.Database.update_req(item))
+    assert xml.findall("database")[0].attrib == {}
+
+
+def test_update_req_sends_set_fields() -> None:
+    item = TSC.DatabaseItem("test")
+    item.certified = False
+    item.certification_note = "note"
+    item.description = "desc"
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib["isCertified"] == "false"
+    assert attrib["certificationNote"] == "note"
+    assert attrib["description"] == "desc"
+
+
+def test_update_req_empty_strings_clear_fields() -> None:
+    item = TSC.DatabaseItem("test")
+    item.certification_note = ""
+    item.description = ""
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib == {"certificationNote": "", "description": ""}
+
+
+def test_update_req_sends_content_permissions() -> None:
+    item = TSC.DatabaseItem("test", content_permissions=TSC.DatabaseItem.ContentPermissions.ManagedByOwner)
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib == {"contentPermissions": "ManagedByOwner"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        TSC.DatabaseItem.ContentPermissions.LockedToDatabase,
+        TSC.DatabaseItem.ContentPermissions.LockedToProject,
+        TSC.DatabaseItem.ContentPermissions.ManagedByOwner,
+    ],
+)
+def test_content_permissions_accepts_every_constant(value: str) -> None:
+    item = TSC.DatabaseItem("test", content_permissions=value)
+    item.content_permissions = value
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib == {"contentPermissions": value}
+
+
+def test_content_permissions_literal_legacy_name_is_sent_as_the_wire_value() -> None:
+    item = TSC.DatabaseItem("test", content_permissions="LockedToProject")
+    assert item.content_permissions == "LockedToDatabase"
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib == {"contentPermissions": "LockedToDatabase"}
+
+
+def test_content_permissions_round_trips_the_server_value() -> None:
+    item = TSC.DatabaseItem("test")
+    item._set_values({"contentPermissions": "LockedToDatabase"})
+    item.content_permissions = item.content_permissions
+    assert item.content_permissions == "LockedToDatabase"
+
+
+def test_content_permissions_rejects_unknown_value() -> None:
+    with pytest.raises(ValueError):
+        TSC.DatabaseItem("test", content_permissions="Nonsense")
+
+
+def test_tables_property_explains_how_to_find_tables() -> None:
+    with pytest.raises(TSC.models.UnpopulatedPropertyError, match="Metadata API"):
+        TSC.DatabaseItem("test").tables
+
+
+def test_update_tags_not_supported(server) -> None:
+    server.version = "3.9"
+    item = TSC.DatabaseItem("test")
+    item._id = "10224773-ecee-42ac-b822-d786b0b8e4d9"
+    with pytest.raises(NotImplementedError, match="add_tags and delete_tags"):
+        server.databases.update_tags(item)
+
+
+def test_update_tags_checks_version(server) -> None:
+    server.version = "3.5"
+    item = TSC.DatabaseItem("test")
+    with pytest.raises(TSC.server.exceptions.EndpointUnavailableError):
+        server.databases.update_tags(item)

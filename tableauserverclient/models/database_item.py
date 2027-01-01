@@ -12,7 +12,8 @@ from .property_decorators import (
 
 class DatabaseItem:
     class ContentPermissions:
-        LockedToProject = "LockedToDatabase"
+        LockedToDatabase = "LockedToDatabase"
+        LockedToProject = LockedToDatabase  # the name this constant had before LockedToDatabase was added
         ManagedByOwner = "ManagedByOwner"
 
     def __init__(self, name, description=None, content_permissions=None):
@@ -42,8 +43,6 @@ class DatabaseItem:
 
         self._data_quality_warnings = None
 
-        self._tables = None  # Not implemented yet
-
     def __str__(self):
         return f"<Database {self._id} '{self.name}'>"
 
@@ -64,6 +63,10 @@ class DatabaseItem:
     @content_permissions.setter
     @property_is_enum(ContentPermissions)
     def content_permissions(self, value):
+        # "LockedToProject" is the old name of LockedToDatabase, not a value the server accepts, so a caller
+        # passing the literal string gets the wire value, as one passing the constant does.
+        if value == "LockedToProject":
+            value = DatabaseItem.ContentPermissions.LockedToDatabase
         self._content_permissions = value
 
     @property
@@ -176,11 +179,11 @@ class DatabaseItem:
 
     @property
     def tables(self):
-        if self._tables is None:
-            error = "Database must be populated with tables first."
-            raise UnpopulatedPropertyError(error)
-        #  Each call to `.tables` should create a new pager, this just runs the callable
-        return self._tables()
+        error = (
+            "Database tables are not available: the REST API cannot list the tables of a database. "
+            "Use the Metadata API to find them."
+        )
+        raise UnpopulatedPropertyError(error)
 
     def _set_values(self, database_values):
         # ID & Settable
@@ -245,9 +248,6 @@ class DatabaseItem:
 
     def _set_permissions(self, permissions):
         self._permissions = permissions
-
-    def _set_tables(self, tables):
-        self._tables = tables
 
     def _set_default_permissions(self, permissions, content_type):
         attr = f"_default_{content_type}_permissions"
