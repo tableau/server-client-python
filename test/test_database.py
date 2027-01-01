@@ -140,3 +140,25 @@ def test_delete(server):
     with requests_mock.mock() as m:
         m.delete(server.databases.baseurl + "/0448d2ed-590d-4fa0-b272-a2a8a24555b5", status_code=204)
         server.databases.delete("0448d2ed-590d-4fa0-b272-a2a8a24555b5")
+
+
+def test_column_item_remote_type_defaults_to_none() -> None:
+    column = TSC.ColumnItem("name")
+    assert column.remote_type is None
+
+
+def test_column_item_from_response_parses_remote_type() -> None:
+    response_xml = (
+        '<tsResponse xmlns="http://tableau.com/api">'
+        "<columns>"
+        '<column id="c1" name="with_type" description="d" remoteType="VARCHAR"/>'
+        '<column id="c2" name="without_type"/>'
+        "</columns>"
+        "</tsResponse>"
+    )
+
+    columns = TSC.ColumnItem.from_response(response_xml.encode(), {"t": "http://tableau.com/api"})
+
+    assert [column.name for column in columns] == ["with_type", "without_type"]
+    assert columns[0].remote_type == "VARCHAR"
+    assert columns[1].remote_type is None
