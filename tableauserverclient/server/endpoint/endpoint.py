@@ -2,7 +2,7 @@ from email.message import Message
 import io
 import os
 from contextlib import closing
-from urllib.parse import urljoin, urlparse
+from urllib.parse import ParseResult, urljoin, urlparse, urlunparse
 from tableauserverclient import datetime_helpers as datetime
 
 import abc
@@ -71,6 +71,46 @@ JSON_CONTENT_TYPE = "application/json"
 CONTENT_TYPE_HEADER = "content-type"
 TABLEAU_AUTH_HEADER = "x-tableau-auth"
 USER_AGENT_HEADER = "User-Agent"
+
+
+def _normalized_host(parsed: ParseResult) -> str:
+    # The host without brackets or user info, lowercased (RFC 3986) except for an IPv6 zone ID, which names a
+    # network interface and can be case-sensitive. urlparse().hostname lowercases the zone ID, so read the host
+    # from the netloc.
+    host_and_port = parsed.netloc.rpartition("@")[2]
+    if host_and_port.startswith("["):
+        host = host_and_port[1:].partition("]")[0]
+    else:
+        host = host_and_port.partition(":")[0]
+    name, percent, zone = host.partition("%")
+    return name.lower() + percent + zone
+
+
+def _http_host_and_port(parsed: ParseResult) -> tuple[str, int]:
+    # Lowercased hostname (RFC 3986) and port, with an implicit port read as 80,
+    # so http://host and http://host:80 compare equal. urlparse does not
+    # normalize IDN, so a unicode and a punycode spelling of one host compare
+    # as different; that only means the address is not promoted.
+    return (_normalized_host(parsed), parsed.port or 80)
+
+
+def _https_address(stored: ParseResult, target: ParseResult) -> str:
+    # The stored http:// address with its scheme and host:port swapped for the
+    # redirect target's, so a path prefix and any user info in the stored address
+    # survive. An explicit :443 is dropped since it is the https default.
+    host = _normalized_host(target)
+    if ":" in host:  # IPv6 literal: urlparse strips the brackets
+        host = f"[{host}]"
+    port = f":{target.port}" if target.port and target.port != 443 else ""
+    user_info = stored.netloc.rpartition("@")[0]
+    netloc = f"{user_info}@{host}{port}" if user_info else f"{host}{port}"
+    return urlunparse(stored._replace(scheme="https", netloc=netloc))
+
+
+def _without_user_info(address: str) -> str:
+    # The address with any user:password@ removed, for log messages.
+    parsed = urlparse(address)
+    return urlunparse(parsed._replace(netloc=parsed.netloc.rpartition("@")[2]))
 
 
 class Endpoint:
@@ -219,8 +259,16 @@ class Endpoint:
                     f"{method_name} {current_url} returned HTTP {response.status_code} "
                     f"without a Location header; can't follow the redirect."
                 )
-            # Support relative Locations per RFC 7231.
-            next_url = urljoin(current_url, location)
+            # Support relative Locations per RFC 7231. urlparse raises ValueError
+            # when asked for a port that is not a number in 0-65535.
+            try:
+                next_url = urljoin(current_url, location)
+                urlparse(next_url).port
+            except ValueError as e:
+                raise RedirectError(
+                    f"{method_name} {urlparse(current_url).hostname} returned HTTP {response.status_code} "
+                    f"with a Location header that is not a valid URL ({e}); can't follow the redirect."
+                ) from e
             current_scheme = urlparse(current_url).scheme
             next_scheme = urlparse(next_url).scheme
             if current_scheme == "https" and next_scheme == "http":
@@ -230,35 +278,41 @@ class Endpoint:
                 )
             # http -> https upgrade on the same host: promote the stored server
             # address so subsequent requests skip this redirect round-trip.
-            # Only rewrite when the stored address's netloc exactly matches
-            # the redirected netloc to avoid pointing the client at an
-            # unrelated server (prefix matching could match e.g. "test"
-            # against a stored address of "test.other.example").
+            # Two comparisons here:
+            #   * current vs next: same hostname across schemes, compared
+            #     case-insensitively (RFC 3986). The port is not compared
+            #     because the scheme default differs; the promoted address
+            #     takes the target's port (for example https on 8443).
+            #   * old_address vs current: the stored address and the request
+            #     that was redirected are the same http host and port.
+            #     http://host and http://host:80 compare equal.
+            # The promoted address keeps the stored address's path prefix.
             if current_scheme == "http" and next_scheme == "https":
                 current_parsed = urlparse(current_url)
                 next_parsed = urlparse(next_url)
-                if current_parsed.netloc == next_parsed.netloc:
+                current_host = _normalized_host(current_parsed)
+                next_host = _normalized_host(next_parsed)
+                if current_host and current_host == next_host:
                     old_address = self.parent_srv._server_address
                     old_parsed = urlparse(old_address)
-                    if old_parsed.scheme == "http" and old_parsed.netloc == current_parsed.netloc:
-                        new_address = "https://" + old_address[len("http://") :]
+                    if old_parsed.scheme == "http" and _http_host_and_port(old_parsed) == _http_host_and_port(
+                        current_parsed
+                    ):
+                        new_address = _https_address(old_parsed, next_parsed)
                         self.parent_srv._server_address = new_address
-                        logger.info(f"Server redirected to HTTPS; updated server address to {new_address}")
-            # Auth-material policy: the request `parameters` (including the
-            # X-Tableau-Auth header and any session cookies) are forwarded
-            # to the redirect target unchanged. This is intentional and
-            # required. TSC is a client library for a specific server the
-            # caller has already agreed to trust, and customers routinely
-            # deploy Tableau Server behind reverse proxies, load balancers,
-            # and SSO front-ends that redirect between hosts within their
-            # own infrastructure (e.g. tableau.corp.example -> east.tableau.
-            # corp.example, or an SSO IdP -> the auth-callback endpoint on
-            # a different subdomain). Stripping X-Tableau-Auth on cross-
-            # host redirects would break sign-in against every such
-            # deployment. The HTTPS -> HTTP downgrade guard above (line 208)
-            # is the boundary that keeps this from becoming a security
-            # regression: once the caller connects over HTTPS, the token
-            # never leaves TLS.
+                        logger.info(
+                            f"Server redirected to HTTPS; updated server address to {_without_user_info(new_address)}"
+                        )
+            # The request `parameters` (headers, body, cookies) are forwarded to
+            # the redirect target unchanged, whether or not it is the same host.
+            # Two cases carry credentials:
+            #   1. Already-signed-in calls carry the issued token in the
+            #      X-Tableau-Auth header and session cookies.
+            #   2. sign_in itself has no token yet; the raw credentials
+            #      (username+password or PAT secret) travel in the POST
+            #      body of the signin request.
+            # The only guard is the HTTPS -> HTTP downgrade check above. It does
+            # not stop a redirect to a different host, or an http -> http redirect.
             logger.debug(f"Following {response.status_code} redirect: {current_url} -> {next_url}")
             history.append(response)
             current_url = next_url

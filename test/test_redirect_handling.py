@@ -7,6 +7,7 @@ workbooks.get, etc.) through a `requests_mock` transport, so they exercise
 the same code path production traffic takes -- not the helper in isolation.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,12 @@ def test_response_history_empty_when_no_redirect(signed_in_server: TSC.Server) -
 
 @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
 def test_all_supported_redirect_codes_preserve_post_body(server: TSC.Server, code: int) -> None:
+    # Uniform method preservation across all five supported codes -- 303 is
+    # a deliberate deviation from RFC 7231 section 6.4.4 (which says 303
+    # SHOULD convert POST to GET). Tableau Server has historically returned
+    # 303s that expect the original method/body, so we preserve rather than
+    # convert. If a future refactor "helpfully" converts 303 to GET, this
+    # test fails on the 303 param.
     xml = _sign_in_xml()
     seen_bodies: list[bytes | None] = []
 
@@ -263,6 +270,97 @@ def test_http_to_https_upgrade_promotes_stored_server_address(server: TSC.Server
     assert server._server_address == "https://test"
 
 
+def test_http_to_https_upgrade_preserves_explicit_target_port(server: TSC.Server) -> None:
+    # Enterprise on-prem installs commonly run HTTPS on a non-default port
+    # (e.g. 8443). If the redirect target carries an explicit port, the
+    # promoted server address must keep it -- otherwise every subsequent
+    # request goes to :443 and fails.
+    assert server._server_address == "http://test"
+    xml = _sign_in_xml()
+    with requests_mock.mock() as m:
+        m.post(
+            server.auth.baseurl + "/signin",
+            status_code=301,
+            headers={"Location": "https://test:8443/api/3.6/auth/signin"},
+        )
+        m.post("https://test:8443/api/3.6/auth/signin", text=xml)
+        server.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert server._server_address == "https://test:8443"
+
+
+def test_http_to_https_upgrade_normalizes_default_ports() -> None:
+    # http://host:80 -> https://host:443 with both ports at their scheme
+    # defaults should collapse to "https://host" (no port suffix), matching
+    # how a user would type it.
+    s = TSC.Server("http://test:80", False)
+    assert s._server_address == "http://test:80"
+    xml = _sign_in_xml()
+    with requests_mock.mock() as m:
+        m.post(
+            s.auth.baseurl + "/signin",
+            status_code=301,
+            headers={"Location": "https://test:443/api/3.6/auth/signin"},
+        )
+        m.post("https://test:443/api/3.6/auth/signin", text=xml)
+        s.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert s._server_address == "https://test"
+
+
+@pytest.mark.parametrize(
+    "stored, location, expected",
+    [
+        # IPv6 literals keep their brackets, with and without a target port.
+        ("http://[::1]", "https://[::1]/api/3.6/auth/signin", "https://[::1]"),
+        ("http://[::1]:8080", "https://[::1]:8443/api/3.6/auth/signin", "https://[::1]:8443"),
+        # A path prefix on the stored address (a proxy mounted under /tableau) survives.
+        ("http://test/tableau", "https://test/tableau/api/3.6/auth/signin", "https://test/tableau"),
+        ("http://test:8080/tableau", "https://test:8443/tableau/api/3.6/auth/signin", "https://test:8443/tableau"),
+        # Hostnames compare case-insensitively; the promoted host is lowercase.
+        ("http://TEST", "https://test/api/3.6/auth/signin", "https://test"),
+        # User info in the stored address is kept, since requests uses it for basic auth.
+        ("http://user:pw@test", "https://test/api/3.6/auth/signin", "https://user:pw@test"),
+    ],
+)
+def test_http_to_https_upgrade_rebuilds_the_stored_address(stored: str, location: str, expected: str) -> None:
+    s = TSC.Server(stored, False)
+    assert s._server_address == stored
+    with requests_mock.mock() as m:
+        m.post(s.auth.baseurl + "/signin", status_code=301, headers={"Location": location})
+        m.post(location, text=_sign_in_xml())
+        s.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert s._server_address == expected
+
+
+def test_http_to_https_upgrade_log_omits_user_info(caplog: pytest.LogCaptureFixture) -> None:
+    s = TSC.Server("http://user:secretpw@test", False)
+    location = "https://test/api/3.6/auth/signin"
+    with caplog.at_level(logging.INFO, logger="TSC"), requests_mock.mock() as m:
+        m.post(s.auth.baseurl + "/signin", status_code=301, headers={"Location": location})
+        m.post(location, text=_sign_in_xml())
+        s.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert s._server_address == "https://user:secretpw@test"
+    messages = [record.getMessage() for record in caplog.records if "updated server address" in record.getMessage()]
+    assert messages == ["Server redirected to HTTPS; updated server address to https://test"]
+
+
+def test_http_to_https_upgrade_does_not_promote_to_different_host_with_port(server: TSC.Server) -> None:
+    # Cross-host redirect: even to an https:8443 endpoint, do NOT rewrite
+    # the stored server address. Same non-promotion contract as the
+    # port-less different-host case; guards against a scenario where the
+    # port-preserving fix accidentally widens the same-host check.
+    assert server._server_address == "http://test"
+    xml = _sign_in_xml()
+    with requests_mock.mock() as m:
+        m.post(
+            server.auth.baseurl + "/signin",
+            status_code=301,
+            headers={"Location": "https://other-host:8443/api/3.6/auth/signin"},
+        )
+        m.post("https://other-host:8443/api/3.6/auth/signin", text=xml)
+        server.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert server._server_address == "http://test"
+
+
 def test_http_to_https_upgrade_does_not_promote_on_different_host(server: TSC.Server) -> None:
     # If the redirect target is on a different host, do NOT rewrite the stored
     # server address -- the redirect might be to a completely unrelated server
@@ -317,6 +415,25 @@ def test_missing_location_header_raises_redirecterror(server: TSC.Server) -> Non
             server.auth.sign_in(TSC.TableauAuth("u", "p"))
 
 
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://test:abc/api/3.6/auth/signin",  # same host as the request
+        "https://test:99999/api/3.6/auth/signin",  # port out of range
+        "https://other-host:abc/api/3.6/auth/signin",  # different host
+    ],
+)
+def test_location_with_invalid_port_raises_redirecterror(server: TSC.Server, location: str) -> None:
+    # urlparse raises ValueError when asked for these ports. The walker reports them
+    # as RedirectError, like the other redirects it cannot follow, and does not put
+    # the target URL in the message.
+    with requests_mock.mock() as m:
+        m.post(server.auth.baseurl + "/signin", status_code=301, headers={"Location": location})
+        with pytest.raises(RedirectError, match="not a valid URL") as excinfo:
+            server.auth.sign_in(TSC.TableauAuth("u", "p"))
+    assert location not in str(excinfo.value)
+
+
 # --- Hop limits -------------------------------------------------------------
 
 
@@ -353,3 +470,20 @@ def test_max_redirects_one_rejects_second_hop(signed_in_server: TSC.Server) -> N
         m.get(baseurl + "?v=2", status_code=302, headers={"Location": baseurl + "?v=3"})
         with pytest.raises(RedirectError, match="Exceeded 1 redirect hops"):
             signed_in_server.workbooks.get()
+
+
+@pytest.mark.parametrize(
+    "stored, target, expected",
+    [
+        ("http://[fe80::1%25ETH0]/x", "https://[fe80::1%25ETH0]/x", "https://[fe80::1%25ETH0]/x"),
+        ("http://[FE80::1%25Eth0]:8080/x", "https://[FE80::1%25Eth0]:8443/x", "https://[fe80::1%25Eth0]:8443/x"),
+        ("http://HOST.Example/x", "https://HOST.Example/x", "https://host.example/x"),
+    ],
+)
+def test_https_address_keeps_ipv6_zone_id_case(stored: str, target: str, expected: str) -> None:
+    from urllib.parse import urlparse
+
+    from tableauserverclient.server.endpoint.endpoint import _http_host_and_port, _https_address
+
+    assert _https_address(urlparse(stored), urlparse(target)) == expected
+    assert _http_host_and_port(urlparse(stored))[0] == _http_host_and_port(urlparse(target))[0]
