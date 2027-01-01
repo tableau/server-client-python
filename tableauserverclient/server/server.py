@@ -120,6 +120,16 @@ class _SSLContextAdapter(HTTPAdapter):
         return host_params, pool_kwargs
 
 
+def _adapter_settings(adapter: HTTPAdapter) -> dict[str, Any]:
+    """Return the retry and pool settings of ``adapter`` as arguments for a new ``HTTPAdapter``."""
+    return {
+        "pool_connections": adapter._pool_connections,  # type: ignore[attr-defined]
+        "pool_maxsize": adapter._pool_maxsize,  # type: ignore[attr-defined]
+        "max_retries": adapter.max_retries,
+        "pool_block": adapter._pool_block,  # type: ignore[attr-defined]
+    }
+
+
 class _AuthState(NamedTuple):
     """
     Immutable bundle of the auth fields that must change together.
@@ -535,14 +545,24 @@ class Server:
     def _mount_ssl_adapter(self, session: requests.Session) -> None:
         """Make ``session`` use the context from configure_ssl(), or the default adapter if there is none."""
         current = session.adapters.get("https://")
-        if self._ssl_context is not None:
-            if isinstance(current, _SSLContextAdapter) and current._ssl_context is self._ssl_context:
+        if isinstance(current, _SSLContextAdapter):
+            if current._ssl_context is self._ssl_context:
                 return
-            session.mount("https://", _SSLContextAdapter(self._ssl_context, _weak_dh_context))
-        elif isinstance(current, _SSLContextAdapter):
-            session.mount("https://", HTTPAdapter())
-        else:
+        elif self._ssl_context is None:
             return
+        elif current is not None and type(current) is not HTTPAdapter:
+            # replacing it would drop whatever the custom adapter does
+            logger.warning(
+                "The session has a custom %s for https://, so allow_weak_dh does not apply to it.",
+                type(current).__name__,
+            )
+            return
+
+        settings = _adapter_settings(current) if isinstance(current, HTTPAdapter) else {}
+        if self._ssl_context is not None:
+            session.mount("https://", _SSLContextAdapter(self._ssl_context, _weak_dh_context, **settings))
+        else:
+            session.mount("https://", HTTPAdapter(**settings))
         if current is not None:
             current.close()
 
@@ -562,6 +582,14 @@ class Server:
         not just Diffie-Hellman. It is applied to the HTTPS connections of every session of this server,
         including the connection to an HTTPS proxy, and is removed again by ``allow_weak_dh=False``.
         Call it before sending requests; connections that are already open keep their old settings.
+
+        It replaces the adapter mounted on ``https://`` and keeps its ``max_retries`` and pool settings. If
+        that adapter is a custom subclass of ``HTTPAdapter``, it stays in place, a warning is logged and the
+        lower level does not apply. The same is true, without a warning, for a more specific mount such as
+        ``session.mount("https://myserver.example/", ...)``, because requests prefers it over ``https://``.
+
+        While it is enabled, the client also trusts the certificate store of the operating system, in
+        addition to the CA bundle that requests uses.
 
         The context is built with ``ssl.create_default_context()``, so ``verify`` in ``http_options``
         keeps its usual meaning and the TLS version and key exchange group negotiation are left at

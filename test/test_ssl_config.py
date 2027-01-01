@@ -136,6 +136,44 @@ def test_disable_weak_dh_config(server):
     assert "ssl_context" not in adapter.poolmanager.connection_pool_kw
 
 
+def _settings(adapter):
+    return (adapter.max_retries.total, adapter._pool_connections, adapter._pool_maxsize, adapter._pool_block)
+
+
+def test_weak_dh_keeps_retry_and_pool_settings():
+    """The settings of an adapter from session_factory survive enabling, enabling again and disabling"""
+    custom = requests.Session()
+    custom.mount("https://", HTTPAdapter(max_retries=3, pool_connections=4, pool_maxsize=5, pool_block=True))
+    server = TSC.Server("https://test", session_factory=lambda: custom)
+
+    for _ in range(2):
+        server.configure_ssl(allow_weak_dh=True)
+        adapter = server.session.get_adapter("https://test/")
+        assert isinstance(adapter, server_module._SSLContextAdapter)
+        assert adapter.poolmanager.connection_pool_kw["ssl_context"] is server._ssl_context
+        assert adapter.poolmanager.connection_pool_kw["maxsize"] == 5
+        assert _settings(adapter) == (3, 4, 5, True)
+
+    server.configure_ssl(allow_weak_dh=False)
+    adapter = server.session.get_adapter("https://test/")
+    assert type(adapter) is HTTPAdapter
+    assert _settings(adapter) == (3, 4, 5, True)
+
+
+def test_weak_dh_leaves_custom_adapter_alone(server, caplog):
+    class CustomAdapter(HTTPAdapter):
+        pass
+
+    custom = CustomAdapter()
+    server.session.mount("https://", custom)
+
+    with caplog.at_level(logging.WARNING):
+        server.configure_ssl(allow_weak_dh=True)
+
+    assert server.session.get_adapter("https://test/") is custom
+    assert "custom CustomAdapter for https://" in caplog.text
+
+
 def test_disable_weak_dh_keeps_other_adapters(server):
     custom = HTTPAdapter(max_retries=3)
     server.session.mount("https://", custom)
