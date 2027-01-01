@@ -152,10 +152,9 @@ class Endpoint:
         parameters.setdefault("allow_redirects", False)
 
         logger.debug(f"request method {method.__name__}, url: {url}")
-        if content:
-            redacted = helpers.strings.redact_xml(content[:200])
-            # this needs to be under a trace or something, it's a LOT
-            # logger.debug("request content: {}".format(redacted))
+        # this needs to be under a trace or something, it's a LOT
+        # if content:
+        #     logger.debug("request content: {}".format(helpers.strings.redact_xml(content[:200])))
 
         # a request can, for stuff like publishing, spin for ages waiting for a response.
         # we need some user-facing activity so they know it's not dead.
@@ -177,11 +176,10 @@ class Endpoint:
         server_response, url = self._follow_redirect_if_any(method, url, parameters, server_response)
         self._check_status(server_response, url)
 
-        loggable_response = self.log_response_safely(server_response, stream=bool(parameters.get("stream")))
         logger.debug(f"Server response from {url}")
         # uncomment the following to log full responses in debug mode
         # BE CAREFUL WHEN SHARING THESE RESULTS - MAY CONTAIN YOUR SENSITIVE DATA
-        # logger.debug(loggable_response)
+        # logger.debug(self.log_response_safely(server_response, stream=bool(parameters.get("stream"))))
 
         return server_response
 
@@ -303,6 +301,16 @@ class Endpoint:
                 raise
 
     def log_response_safely(self, server_response: "Response", stream: bool = False) -> str:
+        """Return a string that is safe to write to a log for a server response.
+
+        An octet-stream response is described by its type only. A text response is decoded and passed through
+        helpers.strings.redact_xml, so credentials are masked. Any other response is described by its content type.
+
+        This is a supported helper for debugging and for callers such as tabcmd. _make_request does not call it,
+        because it reads the whole body. Pass stream=True for a response requested with stream=True: the helper then
+        describes the response by content type only and does not read the body. To log full responses while
+        debugging, uncomment the line in _make_request that calls it.
+        """
         # Checking the content type header prevents eager evaluation of streaming requests.
         content_type = server_response.headers.get("Content-Type")
 
