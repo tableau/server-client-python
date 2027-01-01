@@ -35,13 +35,13 @@ def test_baseurl(server: TSC.Server) -> None:
 def test_requires_api_3_29(server: TSC.Server) -> None:
     server.version = "3.28"
     with pytest.raises(EndpointUnavailableError):
-        server.recycle_bin.get("workbooks")
+        server.recycle_bin.get(content_type="workbooks")
 
 
 def test_get(server: TSC.Server) -> None:
     with requests_mock.mock() as m:
         m.get(f"{server.recycle_bin.baseurl}/workbooks", text=RECYCLE_BIN_GET.read_text())
-        items, pagination = server.recycle_bin.get("workbooks")
+        items, pagination = server.recycle_bin.get(content_type="workbooks")
 
     assert pagination.total_available == 2
     assert len(items) == 2
@@ -63,7 +63,7 @@ def test_get_with_request_options(server: TSC.Server) -> None:
     options.filter.add(TSC.Filter(TSC.RequestOptions.Field.DeleterId, TSC.RequestOptions.Operator.Equals, "22222222"))
     with requests_mock.mock() as m:
         m.get(f"{server.recycle_bin.baseurl}/flows", text=RECYCLE_BIN_GET.read_text())
-        server.recycle_bin.get("flows", options)
+        server.recycle_bin.get(options, content_type="flows")
 
     assert m.last_request.qs["pagesize"] == ["5"]
     assert m.last_request.qs["filter"] == ["deleterid:eq:22222222"]
@@ -74,13 +74,26 @@ def test_get_accepts_plural_and_singular_content_types(server: TSC.Server, conte
     expected = content_type if content_type.endswith("s") else f"{content_type}s"
     with requests_mock.mock() as m:
         m.get(f"{server.recycle_bin.baseurl}/{expected}", text=RECYCLE_BIN_GET.read_text())
-        items, _ = server.recycle_bin.get(content_type)  # type: ignore[arg-type]
+        items, _ = server.recycle_bin.get(content_type=content_type)  # type: ignore[arg-type]
     assert len(items) == 2
 
 
 def test_get_rejects_unknown_content_type(server: TSC.Server) -> None:
     with pytest.raises(ValueError):
-        server.recycle_bin.get("views")  # type: ignore[arg-type]
+        server.recycle_bin.get(content_type="views")  # type: ignore[arg-type]
+
+
+def test_get_requires_content_type(server: TSC.Server) -> None:
+    with pytest.raises(ValueError):
+        server.recycle_bin.get()
+
+
+def test_pager(server: TSC.Server) -> None:
+    with requests_mock.mock() as m:
+        m.get(f"{server.recycle_bin.baseurl}/datasources", text=RECYCLE_BIN_GET.read_text())
+        items = list(TSC.Pager(server.recycle_bin, content_type="datasources"))
+
+    assert [item.name for item in items] == ["Sales Dashboard", "Archive"]
 
 
 def test_get_by_id(server: TSC.Server) -> None:

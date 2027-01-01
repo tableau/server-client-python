@@ -11,7 +11,9 @@ from tableauserverclient.server.request_options import RequestOptions
 if TYPE_CHECKING:
     from tableauserverclient.server.server import Server
 
-RecycleBinContentType: TypeAlias = Literal["workbooks", "datasources", "flows", "projects"]
+RecycleBinContentType: TypeAlias = Literal[
+    "workbooks", "datasources", "flows", "projects", "workbook", "datasource", "flow", "project"
+]
 
 _URL_SEGMENTS = {"workbook", "datasource", "flow", "project"}
 
@@ -57,27 +59,31 @@ class RecycleBin(Endpoint):
 
     @api(version="3.29")
     def get(
-        self, content_type: RecycleBinContentType, req_options: RequestOptions | None = None
+        self, req_options: RequestOptions | None = None, content_type: RecycleBinContentType | None = None
     ) -> tuple[list[RecycleBinItem], PaginationItem]:
         """
         List the deleted content of one type in the recycle bin. Supports
         filtering on name, ownerId, deleterId, createdAt, updatedAt and path,
-        and sorting and paging through RequestOptions.
+        and sorting and paging through RequestOptions. To iterate over every
+        page, pass the content type to the pager, for example
+        TSC.Pager(server.recycle_bin, content_type="workbooks").
 
         REST API: https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_recycle_bin.htm#list_recycle_bin_content_by_type
 
         Parameters
         ----------
-        content_type : "workbooks" | "datasources" | "flows" | "projects"
-            The type of content to list.
-
         req_options : RequestOptions, optional
             Filter, sort and paging options.
+
+        content_type : "workbooks" | "datasources" | "flows" | "projects"
+            The type of content to list. Required.
 
         Returns
         -------
         tuple[list[RecycleBinItem], PaginationItem]
         """
+        if not content_type:
+            raise ValueError("content_type is required to list the recycle bin.")
         logger.info(f"Querying the recycle bin for {content_type}")
         url = f"{self.baseurl}/{self._content_type_segment(content_type)}"
         server_response = self.get_request(url, req_options)
