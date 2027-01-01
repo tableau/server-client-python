@@ -652,8 +652,11 @@ class UserItem:
         # This logic is hardcoded to match the existing rules for import csv files
         @staticmethod
         def _evaluate_site_role(license_level, admin_level, publisher):
-            # any column can be blank, so each one gets its own default; ignore case everywhere
-            license_level = (license_level or "unlicensed").lower()
+            # a blank license is always Unlicensed, even with a site or system admin level
+            if not license_level:
+                return "Unlicensed"
+            # admin and publisher can be blank too, so each gets its own default; ignore case everywhere
+            license_level = license_level.lower()
             admin_level = (admin_level or "none").lower()
             publisher = (publisher or "no").lower()
             # don't need to check publisher for system/site admin

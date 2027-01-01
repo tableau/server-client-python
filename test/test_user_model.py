@@ -80,8 +80,8 @@ def test_evaluate_role() -> None:
         assert actual == line[3], line + [actual]
 
 
-# The CSV format allows blank columns. Each blank role column gets its own default
-# (license: unlicensed, admin: none, publisher: no) and the usual rules apply after that.
+# The CSV format allows blank columns. A blank license is always Unlicensed. A blank admin
+# value counts as none and a blank publisher value as no.
 @pytest.mark.parametrize("blank", ["", None])
 @pytest.mark.parametrize(
     "license_level, admin_level, publisher, expected",
@@ -94,7 +94,10 @@ def test_evaluate_role() -> None:
         ("explorer", "none", None, "Explorer"),
         ("creator", "site", None, "SiteAdministratorCreator"),
         ("creator", "system", None, "SiteAdministrator"),
-        (None, "system", "yes", "SiteAdministrator"),
+        (None, "site", None, "Unlicensed"),
+        (None, "site", "yes", "Unlicensed"),
+        (None, "system", None, "Unlicensed"),
+        (None, "system", "yes", "Unlicensed"),
         (None, "none", "yes", "Unlicensed"),
         (None, None, "yes", "Unlicensed"),
         (None, None, None, "Unlicensed"),
@@ -173,6 +176,8 @@ def test_populate_user_details_only_some() -> None:
         ("username,,,viewer,,,", "Viewer"),
         ("username,,,creator,,yes,email", "Creator"),
         ("username,pword,fname", "Unlicensed"),
+        ("username,,,,site", "Unlicensed"),
+        ("username,,,,system", "Unlicensed"),
     ],
 )
 def test_create_user_from_line_with_blank_role_columns(line: str, expected: str) -> None:
