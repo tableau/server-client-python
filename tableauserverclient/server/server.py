@@ -1,13 +1,15 @@
 from tableauserverclient.helpers.logging import logger
 
+import os
 import requests
 import threading
 import ssl
 import weakref
 
-from typing import NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 from packaging.version import Version
+from requests.adapters import HTTPAdapter
 from tableauserverclient.server.endpoint import (
     Sites,
     Views,
@@ -58,6 +60,75 @@ default_server_version = "3.0"  # matches minimum_supported_server_version
 # Server 8.3 (2015). Callers on older servers are unsupported.
 NAMESPACE = "http://tableau.com/api"
 _NAMESPACE_MAP = {"t": NAMESPACE}
+
+
+def _weak_dh_context(verify=True) -> ssl.SSLContext:
+    """
+    Build the client context used by ``Server.configure_ssl(allow_weak_dh=True)``.
+
+    ``verify`` follows the meaning it has in ``requests``: True uses the default trusted CAs, a string is
+    the path of a CA bundle file or directory to trust instead, and False turns verification off. Only the
+    OpenSSL security level differs from ``ssl.create_default_context()``.
+    """
+    if isinstance(verify, str) and os.path.isdir(verify):
+        context = ssl.create_default_context(capath=verify)
+    elif isinstance(verify, str):
+        context = ssl.create_default_context(cafile=verify)
+    else:
+        context = ssl.create_default_context()
+    if verify is False:
+        context.check_hostname = False  # must come first, CERT_NONE is refused while it is on
+        context.verify_mode = ssl.CERT_NONE
+    # Python has no setting for the DH minimum size, so lower the security level instead
+    context.set_ciphers("DEFAULT@SECLEVEL=1")
+    return context
+
+
+class _SSLContextAdapter(HTTPAdapter):
+    """
+    HTTPAdapter that hands an ``ssl.SSLContext`` to urllib3.
+
+    ``requests`` only accepts a bool or a CA bundle path for ``verify``, so a context cannot be passed through
+    ``http_options``. ``verify`` is still sent with every request and keeps its meaning: ``ssl_context`` serves
+    ``verify=True``, and ``context_factory(verify)`` builds one for ``verify=False`` or a CA bundle path,
+    because urllib3 would otherwise change the trust settings of the shared context.
+    """
+
+    def __init__(self, ssl_context: ssl.SSLContext, context_factory: Callable[[Any], ssl.SSLContext], *args, **kwargs):
+        # must be set before super().__init__(), which calls init_poolmanager()
+        self._ssl_context = ssl_context
+        self._context_factory = context_factory
+        self._contexts: dict[Any, ssl.SSLContext] = {True: ssl_context}
+        super().__init__(*args, **kwargs)
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = self._ssl_context
+        super().init_poolmanager(*args, **kwargs)
+
+    def proxy_manager_for(self, proxy, **proxy_kwargs):
+        # ssl_context covers the connection to the server through the proxy,
+        # proxy_ssl_context the TLS connection to an HTTPS proxy itself.
+        proxy_kwargs["ssl_context"] = self._ssl_context
+        proxy_kwargs["proxy_ssl_context"] = self._ssl_context
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+    def build_connection_pool_key_attributes(self, request, verify, cert=None):
+        host_params, pool_kwargs = super().build_connection_pool_key_attributes(request, verify, cert)
+        if verify is False or isinstance(verify, str):
+            if verify not in self._contexts:
+                self._contexts[verify] = self._context_factory(verify)
+            pool_kwargs["ssl_context"] = self._contexts[verify]
+        return host_params, pool_kwargs
+
+
+def _adapter_settings(adapter: HTTPAdapter) -> dict[str, Any]:
+    """Return the retry and pool settings of ``adapter`` as arguments for a new ``HTTPAdapter``."""
+    return {
+        "pool_connections": adapter._pool_connections,  # type: ignore[attr-defined]
+        "pool_maxsize": adapter._pool_maxsize,  # type: ignore[attr-defined]
+        "max_retries": adapter.max_retries,
+        "pool_block": adapter._pool_block,  # type: ignore[attr-defined]
+    }
 
 
 class _AuthState(NamedTuple):
@@ -441,6 +512,7 @@ class Server:
         epoch = self._session_epoch
         if getattr(local, "session", None) is None or local.epoch != epoch:
             session = self._session_factory()
+            self._mount_ssl_adapter(session)
             with self._session_lock:
                 self._all_sessions.add(session)
             local.session = session
@@ -463,6 +535,7 @@ class Server:
     @_session.setter
     def _session(self, value: requests.Session) -> None:
         local = self._thread_sessions
+        self._mount_ssl_adapter(value)
         with self._session_lock:
             self._all_sessions.add(value)
         local.session = value
@@ -470,6 +543,30 @@ class Server:
 
     def is_signed_in(self):
         return self._auth_state.auth_token is not None
+
+    def _mount_ssl_adapter(self, session: requests.Session) -> None:
+        """Make ``session`` use the context from configure_ssl(), or the default adapter if there is none."""
+        current = session.adapters.get("https://")
+        if isinstance(current, _SSLContextAdapter):
+            if current._ssl_context is self._ssl_context:
+                return
+        elif self._ssl_context is None:
+            return
+        elif current is not None and type(current) is not HTTPAdapter:
+            # replacing it would drop whatever the custom adapter does
+            logger.warning(
+                "The session has a custom %s for https://, so allow_weak_dh does not apply to it.",
+                type(current).__name__,
+            )
+            return
+
+        settings = _adapter_settings(current) if isinstance(current, HTTPAdapter) else {}
+        if self._ssl_context is not None:
+            session.mount("https://", _SSLContextAdapter(self._ssl_context, _weak_dh_context, **settings))
+        else:
+            session.mount("https://", HTTPAdapter(**settings))
+        if current is not None:
+            current.close()
 
     def configure_ssl(self, *, allow_weak_dh=False):
         """Configure SSL/TLS settings for the server connection.
@@ -482,24 +579,38 @@ class Server:
 
         Notes
         -----
-        This builds its context with ``ssl.create_default_context()``, so TLS version and key exchange
-        group negotiation are left at their defaults. If you supply your own ``ssl.SSLContext`` instead,
-        do not cap the TLS version or override the key exchange groups, or connections to services that
-        require TLS 1.3 with ML-KEM will fail.
+        Enabling this lowers OpenSSL's security level to 1 (``DEFAULT@SECLEVEL=1``). Python offers no
+        setting for the DH key size alone, so the lower level applies to every algorithm and key size,
+        not just Diffie-Hellman. It is applied to the HTTPS connections of every session of this server,
+        including the connection to an HTTPS proxy, and is removed again by ``allow_weak_dh=False``.
+        Call it before sending requests; connections that are already open keep their old settings.
+
+        It replaces the adapter mounted on ``https://`` and keeps its ``max_retries`` and pool settings. If
+        that adapter is a custom subclass of ``HTTPAdapter``, it stays in place, a warning is logged and the
+        lower level does not apply. The same is true, without a warning, for a more specific mount such as
+        ``session.mount("https://myserver.example/", ...)``, because requests prefers it over ``https://``.
+
+        While it is enabled, the client also trusts the certificate store of the operating system, in
+        addition to the CA bundle that requests uses.
+
+        The context is built with ``ssl.create_default_context()``, so ``verify`` in ``http_options``
+        keeps its usual meaning and the TLS version and key exchange group negotiation are left at
+        their defaults. If you supply your own ``ssl.SSLContext`` instead, do not cap the TLS version
+        or override the key exchange groups, or connections to services that require TLS 1.3 with
+        ML-KEM will fail.
         """
         if allow_weak_dh:
             logger.warning(
                 "WARNING: Allowing weak Diffie-Hellman keys. This reduces security and should only be used temporarily."
             )
-            self._ssl_context = ssl.create_default_context()
-            # Allow weak DH keys by setting minimum key size to 512 bits (default is 1024 in Python 3.12+)
-            self._ssl_context.set_dh_parameters(min_key_bits=512)
-            self.add_http_options({"verify": self._ssl_context})
+            self._ssl_context = _weak_dh_context()
         else:
-            self._ssl_context = None
             # Remove any custom SSL context if we're reverting to default settings
-            if "verify" in self._http_options:
-                del self._http_options["verify"]
+            self._ssl_context = None
+        with self._session_lock:
+            sessions = list(self._all_sessions)
+        for session in sessions:
+            self._mount_ssl_adapter(session)
 
     def close(self) -> None:
         """
