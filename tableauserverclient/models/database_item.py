@@ -63,6 +63,10 @@ class DatabaseItem:
     @content_permissions.setter
     @property_is_enum(ContentPermissions)
     def content_permissions(self, value):
+        # "LockedToProject" is the old name of LockedToDatabase, not a value the server accepts, so a caller
+        # passing the literal string gets the wire value, as one passing the constant does.
+        if value == "LockedToProject":
+            value = DatabaseItem.ContentPermissions.LockedToDatabase
         self._content_permissions = value
 
     @property

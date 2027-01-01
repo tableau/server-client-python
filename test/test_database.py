@@ -243,6 +243,13 @@ def test_content_permissions_accepts_every_constant(value: str) -> None:
     assert attrib == {"contentPermissions": value}
 
 
+def test_content_permissions_literal_legacy_name_is_sent_as_the_wire_value() -> None:
+    item = TSC.DatabaseItem("test", content_permissions="LockedToProject")
+    assert item.content_permissions == "LockedToDatabase"
+    attrib = ET.fromstring(RequestFactory.Database.update_req(item)).findall("database")[0].attrib
+    assert attrib == {"contentPermissions": "LockedToDatabase"}
+
+
 def test_content_permissions_round_trips_the_server_value() -> None:
     item = TSC.DatabaseItem("test")
     item._set_values({"contentPermissions": "LockedToDatabase"})
