@@ -168,6 +168,8 @@ def test_delete_tags(get_server, endpoint_type, item, tags) -> None:
 @pytest.mark.parametrize("endpoint_type, item", *sample_taggable_items)
 @pytest.mark.parametrize("tags", sample_tags)
 def test_update_tags(get_server, endpoint_type, item, tags) -> None:
+    if endpoint_type == "virtual_connections":
+        get_server.version = "3.29"  # virtual_connections.update_tags requires 3.29
     endpoint = getattr(get_server, endpoint_type)
     id_ = getattr(item, "id", item)
     tags = set([tags] if isinstance(tags, str) else tags)

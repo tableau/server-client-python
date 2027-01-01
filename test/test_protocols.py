@@ -186,10 +186,10 @@ class TestTaggableItem:
         item = TSC.UserItem(name="u", site_role="Viewer")
         assert not isinstance(item, TaggableItem)
 
-    def test_virtual_connection_does_not_satisfy_taggable_item(self):
-        """VirtualConnectionItem does not expose a tags attribute."""
+    def test_virtual_connection_satisfies_taggable_item(self):
+        """VirtualConnectionItem exposes the tags attribute that TaggableItem requires."""
         item = TSC.VirtualConnectionItem(name="vc")
-        assert not isinstance(item, TaggableItem)
+        assert isinstance(item, TaggableItem)
 
     def test_plain_object_with_tags_satisfies_taggable_item(self):
         class Tagged:
